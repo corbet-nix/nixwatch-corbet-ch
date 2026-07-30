@@ -1,0 +1,331 @@
+# nixwatch
+
+**A thing either proves it's alive within its own deadline, or nixwatch says so, exactly
+once, on the channel it was told to use — never a metric, never a dashboard, never the
+notification itself.**
+
+`nixwatch` is the mechanism for deciding a thing is unhealthy and raising an alarm about it: a
+liveness/heartbeat discipline as a NixOS module. Named checks, each with a probe (or, for a
+heartbeat, no probe at all), an interval, a staleness deadline, a severity, and a
+[nixpush](https://github.com/julian-corbet/nixpush-corbet-ch) channel to dispatch on. Every
+alert fires exactly once per state TRANSITION — a still-failing tick never re-pages, a
+still-healthy one never speaks at all.
+
+This repo, and the design it implements, is a generalization of one private operator's own
+systemd-timer watchdog engine, born from an incident where a host memory-wedged overnight —
+every service on it, including SSH, went unresponsive — and **nothing noticed**, because
+nothing watching it was independent of it: the alerting path itself depended on infrastructure
+that lived on the same box that had just gone dark. The fix that implementation landed on:
+probe every plane from OUTSIDE the thing being watched, alert only on a state transition, and
+push a heartbeat unconditionally so
+silence itself becomes detectable rather than reading as "all clear" by default. This repo is
+that mechanism, with every operator-specific probe, hostname, and bespoke delivery-queue detail
+stripped out — see [What changed vs. the implementation this generalizes](#what-changed-vs-the-implementation-this-generalizes)
+below for exactly what was cut, and why.
+
+## What nixwatch is not
+
+- **Not a notification transport.** Every alert and every heartbeat beacon shells out to the
+  real [`nixpush`](https://github.com/julian-corbet/nixpush-corbet-ch) CLI
+  (`nixpush send --channel <name> ...`) — this module has no idea what a "provider" is, holds
+  no API keys, and will never grow its own delivery logic. `nixwatch.checks.<name>.channel`
+  only ever NAMES a nixpush channel; see
+  [Why nixwatch depends on nixpush, and never as a flake input](#why-nixwatch-depends-on-nixpush-and-never-as-a-flake-input)
+  for how that naming works without a flake dependency in either direction.
+- **Not a metrics/observability stack.** No Prometheus, no time series, no dashboard — one
+  persisted `STATUS LAST_KNOWN_GOOD_EPOCH` file per check, nothing graphable, nothing
+  queryable after the fact beyond that one line.
+- **Not the POLICY of what any one operator watches.** This repo ships the mechanism and
+  generic examples only (see `examples/host/configuration.nix`). Which checks exist, what
+  their probes actually run, which real channels they page — that is private, per-operator
+  configuration, and it belongs there, never in this repo.
+- **Cannot detect its own death.** This is the one honest limit worth stating plainly rather
+  than glossing over: a heartbeat check's `deadline` is a PROMISE folded into the beacon's own
+  message text ("expect one at least every ..."), not a value nixwatch enforces. Enforcing it
+  would require nixwatch's own tick to notice a missed deadline — but a timer that has
+  stopped firing cannot also raise the alarm that it stopped firing. Closing that loop needs a
+  receiver with its own missed-heartbeat timeout, or a human watching the channel, entirely
+  outside this module's own timer. This is a structural fact about any local watchdog, not a
+  gap a future version of this module could fix by trying harder.
+
+## The two check shapes
+
+Every check is one of:
+
+- **`kind = "probe"` (default).** `probe`'s shell snippet runs every `interval`; its LAST
+  command's exit status is the verdict. A persisted last-known-good timestamp tracks real
+  elapsed time, never a tick count (a systemd timer's own jitter means "N consecutive ticks"
+  is not a fixed span of wall-clock time; a timestamp is). Once a failure has persisted past
+  `deadline`, the check flips DOWN and alerts exactly once; by default the very next success
+  flips it back to UP and alerts RECOVERED exactly once. A tick that merely confirms the
+  current state — still failing, still healthy — never alerts again. Set `recoverAfter` on a
+  check whose dependency is known to flap on recovery: it must then succeed continuously for
+  that long (again real elapsed time) before actually flipping UP, so a flap right around
+  `deadline`'s own boundary cannot alert DOWN/RECOVERED/DOWN/RECOVERED on every cycle.
+- **`kind = "heartbeat"`.** No probe, no state machine, no up/down transitions — just an
+  unconditional "I'm alive" beacon dispatched every `interval`, full stop. This is the
+  dead-man's-switch shape: the one thing naive "alert on explicit failure" monitoring always
+  misses is silence itself, and a heartbeat only closes that gap if something OUTSIDE this
+  module is watching for the beacon's absence (see
+  [What nixwatch is not](#what-nixwatch-is-not) above).
+
+## Gates: one root cause pages once, not once per dependent
+
+`nixwatch.checks.<name>.gatedBy = "<other-check>"` freezes `<name>`'s tick entirely — no
+probe run, no state change, no alert — for as long as the named gate itself reads DOWN. This
+generalizes the implementation this module is built from, which hardcoded exactly one such
+relationship (a single "control probe" checking the hub's own network egress, gating every
+other host probe, so an egress blip couldn't fan out into "everything is down") into a
+reusable relationship any check can declare against any other. The gate's own check already
+alerts once, for the shared root cause; its dependents staying silent while it's down is what
+keeps that one alert legible instead of buried under a dozen others saying the same thing in
+different words.
+
+## Why nixwatch depends on nixpush, and never as a flake input
+
+`nixwatch.checks.<name>.channel` is a plain string naming a key in
+[nixpush](https://github.com/julian-corbet/nixpush-corbet-ch)'s own
+`nixpush.channels.<name>` — but this repo's `flake.nix` has no `nixpush` input at all, and
+never will. This is the "read a sibling defensively, never as a flake input" convention this
+design-system family reserves for PEER repos (as opposed to a genuinely lower layer): every
+read of nixpush's own config goes through `config.nixpush.enable or false`,
+`config.nixpush.channels or { }`, `config.nixpush.package or null` — each safe even when
+NO module anywhere declares `options.nixpush` at all, because Nix's `or` attaches to the
+WHOLE dotted selection (`config.nixpush.enable`), not just its final segment, so a completely
+absent `nixpush` top-level attribute is caught by the same `or` a missing `.enable` leaf
+would be.
+
+Concretely, this buys two things:
+
+- A host that has not yet wired up nixpush at all can still adopt nixwatch — every check's
+  `channel` goes UNVALIDATED (nixwatch has no channel list to check it against), and every
+  `send()` call falls back to a bare `nixpush` resolved off `$PATH` — see
+  `examples/host/configuration.nix`, which deliberately imports no nixpush stub at all, for
+  exactly this path.
+- A host that HAS wired up nixpush gets a real build-time assertion: `nixwatch.checks.<name>
+  .channel` naming a channel absent from `nixpush.channels` fails the build, with a message
+  naming every channel that DOES exist — instead of failing silently at 3am, at the one
+  `nixpush send` call that would have raised the alarm about whatever this check was
+  watching.
+
+This is checked in **both directions**, twice over — with nixpush absent from the composed
+system entirely, and with it present but the named channel missing — see
+`checks/assertions.nix`'s own `checks/undeclared-channel-*`/`checks/unvalidated-channel-*`
+entries.
+
+## What changed vs. the implementation this generalizes
+
+Stated plainly, because a generalization that quietly drops behavior without saying so is
+worse than one that never had it:
+
+- **Per-check `interval`, not one shared engine tick.** The implementation this module
+  generalizes ran every probe off ONE systemd timer at one shared cadence. Here, each check
+  gets its own timer at its own `interval` — a heartbeat that should fire every 30 seconds and
+  a probe that only needs checking hourly no longer have to share a cadence neither of them
+  actually wants.
+- **A time-based `deadline`, not a consecutive-tick counter.** The old engine flipped DOWN
+  after `failThreshold` consecutive failing ticks. `deadline` here is a real elapsed-time
+  span instead — the more portable, and the more honest, version of the same idea (comparable
+  directly against `interval` at eval time, which is exactly what makes the "deadline shorter
+  than interval can never pass" assertion possible at all — see `modules/default.nix`).
+- **Recovery hysteresis is opt-in, not gone.** The old engine required `failThreshold`
+  consecutive SUCCESSES before flipping back to UP, specifically to stop a flapping probe
+  from paging on every recovery blip. This module's probe branch still flips UP (and alerts
+  RECOVERED) on the very first success after a DOWN state BY DEFAULT — but a check can set
+  `recoverAfter` (a real elapsed-time span, same duration grammar as `deadline`, never a
+  consecutive-tick count) to require that many seconds of UNBROKEN success before it actually
+  flips back to UP. A failure anywhere in that streak resets it — a flap never carries a
+  partial recovery into its next attempt. See `experiments/README.md` #001 for the reasoning
+  this default was originally shipped on, and why a real deployment (one whose recovery
+  hysteresis was load-bearing) is what motivated making it available rather than leaving it
+  purely eval-time-simpler.
+- **A composable `gatedBy`, not one hardcoded control probe.** See
+  [Gates](#gates-one-root-cause-pages-once-not-once-per-dependent) above.
+- **Dispatch through nixpush, not a bespoke crash-safe delivery queue.** The old engine
+  carried its own persistent undelivered-alert queue, poison-4xx handling, and a dedicated
+  paging-topic-with-fallback preference — real delivery-reliability engineering that belongs
+  to nixpush's own domain now (or a future nixpush v2 daemon; see nixpush's own README), not
+  duplicated here. `severity` maps onto nixpush's own `--priority`
+  (info → low, warning → default, critical → urgent); it never invents its OWN delivery
+  preference logic on top. **CLOSED 2026-07-30 — this was a genuine gap and is no longer one.**
+  nixpush gained both halves, opt-in per channel: `durable` (a crash-safe on-disk spool, flushed
+  oldest-first by a one-shot timer, with poison messages moved aside so one permanently-rejected
+  alert cannot wedge the queue behind it) and `fallback` (degrade to another channel, engaged on an
+  unseal failure or a hard rejection but deliberately NOT on a transient failure, since retrying is
+  the right answer there and falling back would hide a recoverable fault behind a downgraded
+  alert). A host retiring its own bespoke queue therefore no longer loses those guarantees — but it
+  must set `durable` and `fallback` explicitly on the channel it cares about, because both default
+  to off so that nixpush stays a thin one-shot for everyone who never asked for a queue.
+- **No gatus-specific (or any other vendor-specific) dead-man's-switch receiver.** The old
+  engine pushed its own liveness directly to gatus, a specific in-cluster dashboard, with
+  gatus's own `heartbeat.interval` closing the "did the watchdog itself die" loop. nixwatch's
+  `kind = "heartbeat"` ships the GENERIC half of that shape (an unconditional beacon on a
+  nixpush channel) and states outright that closing the loop is the receiver's job, never
+  gatus-specific, never any one vendor's.
+
+## Quickstart
+
+```nix
+# flake.nix (consumer side)
+{
+  inputs.nixwatch.url = "github:julian-corbet/nixwatch-corbet-ch";
+  # nixpush is a SEPARATE, independent import -- nixwatch never pulls it in for you (see
+  # "Why nixwatch depends on nixpush, and never as a flake input" above).
+  inputs.nixpush.url = "github:julian-corbet/nixpush-corbet-ch";
+
+  outputs = { self, nixpkgs, nixwatch, nixpush, ... }: {
+    nixosConfigurations.example-host = nixpkgs.lib.nixosSystem {
+      modules = [
+        nixwatch.nixosModules.default
+        nixpush.nixosModules.default
+        ./configuration.nix
+      ];
+    };
+  };
+}
+```
+
+```nix
+# configuration.nix
+nixpush.enable = true;
+nixpush.defaultChannel = "ops-noise";
+nixpush.ntfy.enable = true;
+nixpush.channels.ops-page = {
+  provider = "ntfy";
+  secretFile = "/run/secrets/nixpush-page.env"; # NTFY_TOPIC=<unguessable topic>
+  defaultPriority = "urgent";
+};
+nixpush.channels.ops-noise = {
+  provider = "ntfy";
+  secretFile = "/run/secrets/nixpush-noise.env";
+};
+
+nixwatch.enable = true;
+
+nixwatch.checks.example-api = {
+  probe = ''curl -sf -o /dev/null --max-time 10 http://example-api.internal/healthz'';
+  interval = "1m";
+  deadline = "5m";
+  severity = "critical";
+  channel = "ops-page";
+  title = "example API";
+};
+
+# The dead-man's-switch shape: a receiver watching "ops-noise" for silence longer than 15
+# minutes is what actually closes this loop -- nixwatch only emits the beacon.
+nixwatch.checks.example-watchdog-alive = {
+  kind = "heartbeat";
+  interval = "5m";
+  deadline = "15m";
+  severity = "info";
+  channel = "ops-noise";
+};
+```
+
+```console
+$ systemctl list-timers 'nixwatch-check-*'
+NEXT                        LEFT      LAST  PASSED  UNIT                              ACTIVATES
+Thu 2026-07-30 12:01:00 UTC  38s left  n/a   n/a     nixwatch-check-example-api.timer  nixwatch-check-example-api.service
+...
+
+$ cat /var/lib/nixwatch/example-api
+UP 1785412860
+```
+
+## Options reference
+
+`nixwatch.*` (`modules/default.nix`):
+
+- `enable` — install every declared check's systemd service + timer pair.
+- `stateDir` (default `/var/lib/nixwatch`) — one persisted `STATUS LAST_KNOWN_GOOD_EPOCH` file
+  per check name. Losing its contents loses no DATA — every check just restarts from a clean
+  "UP, as of now" baseline, the same grace period a brand-new check gets on its first run.
+- `checks.<name>.kind` — `"probe"` (default) or `"heartbeat"`; see
+  [The two check shapes](#the-two-check-shapes) above.
+- `checks.<name>.probe` — shell snippet, last command's exit status is the verdict. Required
+  for `kind = "probe"`, forbidden for `kind = "heartbeat"` (both asserted). Runs under
+  `timeout <timeout>`, never under `set -e`.
+- `checks.<name>.interval` / `.deadline` / `.timeout` — plain durations (`"30s"`/`"5m"`/
+  `"2h"`/`"1d"`/a bare integer of seconds; see `lib/duration.nix`). `deadline` must never be
+  shorter than `interval` (asserted, both directions — see
+  [The one non-negotiable assertion](#the-one-non-negotiable-assertion) below). `timeout`
+  bounds one run of `probe` (default `"30s"`; unused but still validated for `kind =
+  "heartbeat"`).
+- `checks.<name>.severity` — `"info"` / `"warning"` (default) / `"critical"`; maps onto
+  nixpush's own `--priority` (low / default / urgent respectively) and is folded into the
+  alert title.
+- `checks.<name>.channel` — name of a `nixpush.channels.<name>` this check dispatches
+  through. Asserted to exist whenever `nixpush.enable` is true; unchecked (and falls back to
+  a bare `nixpush` on `$PATH`) when nixpush is not part of the composed system at all — see
+  [Why nixwatch depends on nixpush](#why-nixwatch-depends-on-nixpush-and-never-as-a-flake-input).
+- `checks.<name>.gatedBy` — name of another declared check whose current DOWN state freezes
+  this check's tick entirely. `null` (default) means ungated. Self-reference and references to
+  an undeclared check both fail the build (asserted, both directions).
+- `checks.<name>.title` — human label folded into the alert/beacon title in place of the raw
+  check name. `null` (default) uses the check name as-is.
+
+## The one non-negotiable assertion
+
+A check whose `deadline` is shorter than its own `interval` can never pass — with a tick only
+ever arriving every `interval`, a shorter `deadline` can never be observed as satisfied, even
+by a probe that recovers on its very first retry. Such a check would read as permanently DOWN
+from the moment it starts, forever — the exact "trains everyone to ignore this channel"
+failure `nixstorage`'s own `backups.nix` module independently arrived at under the header "AGE
+IS NOT VALIDITY" for a different domain. `modules/default.nix` refuses this at build time
+rather than at 3am; `checks/assertions.nix`'s `checks/deadline-shorter-than-interval-*` and
+`checks/deadline-equal-to-interval-*`/`checks/deadline-longer-than-interval-*` entries prove
+it fires when violated and stays silent when satisfied.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `flake.nix` | `nixosModules.nixwatch`/`.default`; `lib.parseDurationSeconds` |
+| `modules/default.nix` | `nixwatch.*` option schema, assertions, systemd wiring — the only place `nixpush.*` is ever read, and only defensively |
+| `lib/duration.nix` | the pure duration parser (`"5m"` → `300`); shared by `interval`/`deadline`/`timeout` |
+| `lib/runner.nix` | the pure per-check script builder (`mkCheckRunner`) — the actual probe/heartbeat/gate/alert-on-transition logic, callable standalone |
+| `examples/host/` | a minimal composed system exercising every implemented option, with NO nixpush present — used by `nix flake check` |
+| `checks/duration.nix` | pure function tests for `lib/duration.nix` |
+| `checks/assertions.nix` | eval-time build-fail/build-succeed tests for every assertion, both directions, including a hand-written nixpush option-surface stub (never the real nixpush flake) |
+| `checks/behavior.nix` | a build-level proof that actually RUNS the generated scripts against a fake `nixpush`, across repeated invocations — the one thing an eval-only test cannot see |
+| `experiments/` | open questions, including exactly what this generalization deliberately simplified away |
+| `studies/` | write-ups, once one exists |
+| `LICENSE` | MIT |
+
+## Status
+
+**Pre-alpha, fresh scaffold.** `modules/default.nix` + `lib/duration.nix` + `lib/runner.nix`
+are real and checked-in: a real per-check systemd service + timer pair, a real generated
+script proven (in `checks/behavior.nix`) to alert on transition only, freeze while gated, and
+beacon unconditionally for a heartbeat — not stubs. Extracted and generalized from one private
+operator's own systemd-timer watchdog engine; see
+[What changed vs. the implementation this generalizes](#what-changed-vs-the-implementation-this-generalizes)
+for exactly what did not survive the generalization, and why.
+
+- [x] `nixosModules.nixwatch` / `.default` (`modules/default.nix`)
+- [x] `lib.parseDurationSeconds` (`lib/duration.nix`)
+- [x] probe checks: alert-on-transition, time-based staleness, gated freeze
+- [x] heartbeat checks: unconditional beacon
+- [x] eval-time assertions for every non-negotiable, proven both directions
+- [x] a build-level behavioral proof of the generated script's real, repeated-invocation behavior
+- [ ] recovery hysteresis (see `experiments/README.md` #001)
+- [ ] multi-hop `gatedBy` cycle detection beyond direct self-reference (see `experiments/README.md` #002)
+
+## Related projects
+
+`nixwatch` is one of several small, independently-usable open-source projects sharing a
+common design system:
+[nixpush](https://github.com/julian-corbet/nixpush-corbet-ch) (the notification-dispatch
+mechanism every alert and heartbeat this module raises actually travels through — named by
+string, never a flake input; see
+[Why nixwatch depends on nixpush](#why-nixwatch-depends-on-nixpush-and-never-as-a-flake-input)),
+[nixstorage](https://github.com/julian-corbet/nixstorage-corbet-ch) (a sibling in spirit —
+the same "hard-won rules as enforced modules, not documentation to remember" shape, and the
+same "read a sibling's config defensively, never as a flake input" convention this repo
+reuses for nixpush), and
+[nixpower](https://github.com/julian-corbet/nixpower-corbet-ch) (another sibling in the same
+family). Use any of them together or standalone.
+
+## License
+
+MIT.
