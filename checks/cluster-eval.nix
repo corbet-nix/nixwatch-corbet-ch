@@ -103,6 +103,7 @@ let
     nixwatch.cluster.traces.example-traces = {
       store = "tempo";
       version = "0.0.0";
+      namespace = "example-traces";
       retention = "3d";
       sampledPercent = 10;
       state.data.hostPath = "/example/state/traces";
@@ -143,6 +144,15 @@ let
 
   goodCfg = (mkEnv good).config;
 
+  anonymous = lib.recursiveUpdate good {
+    nixwatch.cluster.dashboards.example-dashboard = {
+      authentication = "anonymous-admin";
+      credentials = lib.mkForce { };
+    };
+  };
+
+  anonymousCfg = (mkEnv anonymous).config;
+
   referenceCfg = (mkEnv (lib.recursiveUpdate good {
     nixwatch.cluster.metrics.example-metrics-stack.manifests = [ ];
   })).config;
@@ -163,10 +173,10 @@ let
           "${metricsAddress}/health";
       };
 
-    prober-pointed-anywhere-in-the-observability-namespace =
+    prober-pointed-anywhere-in-an-observability-namespace =
       lib.recursiveUpdate good {
         nixwatch.cluster.probers.example-status.targets.example-something.url =
-          "http://something-else.example-observability.svc.cluster.local:9000/ready";
+          "http://something-else.example-traces.svc.cluster.local:9000/ready";
       };
 
     prober-naming-a-store-in-its-environment =
@@ -197,6 +207,25 @@ let
     dashboard-missing-its-required-credential =
       lib.recursiveUpdate good {
         nixwatch.cluster.dashboards.example-dashboard.credentials = lib.mkForce { };
+      };
+
+    anonymous-admin-dashboard-exposed-publicly =
+      lib.recursiveUpdate good {
+        nixwatch.cluster.dashboards.example-dashboard = {
+          authentication = "anonymous-admin";
+          exposure = lib.mkForce "public";
+          credentials = lib.mkForce { };
+        };
+      };
+
+    anonymous-admin-dashboard-given-inert-credentials =
+      lib.recursiveUpdate good {
+        nixwatch.cluster.dashboards.example-dashboard.authentication = "anonymous-admin";
+      };
+
+    dashboard-bypassing-its-authentication-mode-with-environment =
+      lib.recursiveUpdate good {
+        nixwatch.cluster.dashboards.example-dashboard.env.GF_AUTH_ANONYMOUS_ENABLED = "true";
       };
 
     credential-role-the-software-does-not-read =
@@ -275,6 +304,11 @@ let
     one-namespace-for-both-paths =
       lib.recursiveUpdate good { nixwatch.cluster.platform.alarmNamespace = "example-observability"; };
 
+    observability-workload-placed-in-the-alarm-namespace =
+      lib.recursiveUpdate good {
+        nixwatch.cluster.traces.example-traces.namespace = "example-status";
+      };
+
     # ── Delivery ────────────────────────────────────────────────────────────────────────────────
     image-delivered-workload-passing-verbatim-objects =
       lib.recursiveUpdate good {
@@ -295,6 +329,11 @@ let
       lib.recursiveUpdate good {
         nixwatch.cluster.metrics.example-metrics-stack.manifests = [ ];
         nixwatch.cluster.metrics.example-metrics-stack.adopt = true;
+      };
+
+    chart-delivered-workload-selecting-a-report-only-namespace =
+      lib.recursiveUpdate good {
+        nixwatch.cluster.metrics.example-metrics-stack.namespace = "example-chart-only";
       };
 
     image-delivered-workload-naming-neither-version-nor-image =
@@ -353,9 +392,6 @@ let
 
     shipper-given-a-slot =
       lib.recursiveUpdate good { nixwatch.cluster.shippers.example-shipper.slot = 98; };
-
-    store-given-its-own-namespace =
-      lib.recursiveUpdate good { nixwatch.cluster.logs.example-logs.namespace = "example-somewhere-else"; };
 
     prober-given-its-own-namespace =
       lib.recursiveUpdate good { nixwatch.cluster.probers.example-status.namespace = "example-somewhere-else"; };
@@ -449,6 +485,7 @@ let
     (lib.attrNames catalogue);
 
   storeEntries = lib.filter (x: lib.elem x.group [ "metrics" "logs" "traces" ]) allEntries;
+  dashboardEntries = lib.filter (x: x.group == "dashboards") allEntries;
 
   ## ---------------------------------------------------------------------
   ## Positive resolution
@@ -500,9 +537,10 @@ let
       goodCfg.nixwatch.cluster.metrics.example-metrics.store == "victoria-metrics"
       && !(goodCfg.nixwatch ? metrics);
 
-    "a workload's namespace is its PATH's, and nothing declared it" =
+    "observability workloads may select a private namespace while the alarm path cannot" =
       goodCfg.nixk3s.apps.example-metrics.namespace == "example-observability"
       && goodCfg.nixk3s.apps.example-dashboard.namespace == "example-observability"
+      && goodCfg.nixk3s.apps.example-traces.namespace == "example-traces"
       && goodCfg.applications.example-shipper.namespace == "example-observability"
       && goodCfg.nixk3s.apps.example-status.namespace == "example-status";
 
@@ -562,8 +600,9 @@ let
     # doing both jobs would have put a reader on the write path.
     "a reader gets the store's QUERY port, which is not always the port writers use" =
       goodCfg.nixwatch.cluster.dashboardSources.example-dashboard.example-traces.url
-      == "http://example-traces.example-observability.svc.cluster.local:3200"
-      && catalogue.traces.tempo.ports.${catalogue.traces.tempo.writePort} == 4317;
+      == "http://example-traces.example-traces.svc.cluster.local:3200"
+      && catalogue.traces.tempo.ports.${catalogue.traces.tempo.writePort} == 4317
+      && catalogue.traces.tempo.ports.otlp-http == 4318;
 
     "a shipper's push address is derived from the log store it names, on the WRITE port" =
       goodCfg.nixwatch.cluster.shipperTargets.example-shipper == {
@@ -589,7 +628,8 @@ let
     "a store still renders a Service, because other components reach it by name" =
       goodCfg.nixk3s.apps.example-metrics.ports.http.number == 8428
       && goodCfg.nixk3s.apps.example-logs.ports.http.number == 3100
-      && goodCfg.nixk3s.apps.example-traces.ports.otlp-grpc.number == 4317;
+      && goodCfg.nixk3s.apps.example-traces.ports.otlp-grpc.number == 4317
+      && goodCfg.nixk3s.apps.example-traces.ports.otlp-http.number == 4318;
 
     "and it is never fronted: a store has no exposure option, so its class is the default" =
       goodCfg.nixk3s.apps.example-metrics.exposure == "internal"
@@ -610,6 +650,14 @@ let
     "a credential arrives as a reference, under the variable the SOFTWARE names, never as a value" =
       goodCfg.nixk3s.apps.example-dashboard.secrets.adminPassword.secret == "example-dashboard-admin"
       && goodCfg.nixk3s.apps.example-dashboard.secrets.adminPassword.env.GF_SECURITY_ADMIN_PASSWORD == "password";
+
+    "anonymous administrator access is explicit, secret-free, and rendered as one coherent mode" =
+      renders anonymous
+      && anonymousCfg.nixk3s.apps.example-dashboard.secrets == { }
+      && anonymousCfg.nixk3s.apps.example-dashboard.env.GF_AUTH_ANONYMOUS_ENABLED == "true"
+      && anonymousCfg.nixk3s.apps.example-dashboard.env.GF_AUTH_ANONYMOUS_ORG_ROLE == "Admin"
+      && anonymousCfg.nixk3s.apps.example-dashboard.env.GF_AUTH_DISABLE_LOGIN_FORM == "true"
+      && anonymousCfg.nixk3s.apps.example-dashboard.env.GF_USERS_ALLOW_SIGN_UP == "false";
 
     "a probe watches the port the catalogue calls primary, with the software's own timing" =
       goodCfg.nixk3s.apps.example-metrics.probes.readiness.port == "http"
@@ -651,6 +699,11 @@ let
         (x: x.entry.delivery != "image"
           || ((x.entry.ports ? ${x.entry.queryPort}) && (x.entry.ports ? ${x.entry.writePort})))
         storeEntries;
+
+    "every dashboard keeps credential authentication available as the safe default" =
+      lib.all
+        (x: lib.elem "credentials" x.entry.authenticationModes)
+        dashboardEntries;
 
     "a store taking its retention as an argument has a template to put it in, and one reading a file has none" =
       lib.all

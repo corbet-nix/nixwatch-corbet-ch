@@ -45,7 +45,9 @@ let
 
   resolvedNamespaceOf = x:
     let selectedPlatform = x.platform or platform; in
-    if pathOf x == "alarm" then selectedPlatform.alarmNamespace else selectedPlatform.namespace;
+    if pathOf x == "alarm" then selectedPlatform.alarmNamespace else x.w.namespace;
+
+  observabilityNamespaces = lib.unique (map resolvedNamespaceOf onObservability);
 
   deliveryOf = x: x.entry.delivery;
   hostOf = x: "${x.name}.${resolvedNamespaceOf x}.svc.${platform.clusterDomain}";
@@ -89,10 +91,12 @@ let
       what = "the in-cluster address of `${x.name}`";
       needle = hostOf x;
     }) onObservability
-    ++ lib.optional (onObservability != [ ]) {
-      what = "the observability path's own namespace (`${platform.namespace}`)";
-      needle = ".${platform.namespace}.svc";
-    }
+    ++ map
+      (namespace: {
+        what = "an observability-path namespace (`${namespace}`)";
+        needle = ".${namespace}.svc";
+      })
+      observabilityNamespaces
     ++ lib.concatMap
       (x: map
         (form: { what = "`${x.name}`, by name"; inherit (form) needle; })
@@ -138,6 +142,18 @@ let
       })
       (envRolesOf x);
 
+  anonymousAdminEnv = {
+    GF_AUTH_ANONYMOUS_ENABLED = "true";
+    GF_AUTH_ANONYMOUS_ORG_ROLE = "Admin";
+    GF_AUTH_DISABLE_LOGIN_FORM = "true";
+    GF_USERS_ALLOW_SIGN_UP = "false";
+  };
+
+  authenticationEnvOf = x:
+    lib.optionalAttrs
+      (groupOf x == "dashboards" && x.w.authentication == "anonymous-admin")
+      anonymousAdminEnv;
+
   groupOf = x: x.root or x.kind;
 
   retentionArgsOf = x:
@@ -148,6 +164,7 @@ let
   extendApp = x@{ app, entry, w, ... }:
     app // {
       secrets = secretsOf x;
+      env = (app.env or { }) // authenticationEnvOf x;
       args = (entry.args or [ ]) ++ retentionArgsOf x ++ w.args;
     };
 
@@ -234,12 +251,15 @@ let
     (x:
       let
         known = lib.attrNames x.entry.credentials;
+        credentialsRequired =
+          !(groupOf x == "dashboards" && x.w.authentication == "anonymous-admin");
         unknown = lib.filter
           (role: !(x.entry.credentials ? ${role}))
           (lib.attrNames x.w.credentials);
         missing = lib.attrNames
           (lib.filterAttrs
-            (role: credential: credential.required && !(x.w.credentials ? ${role}))
+            (role: credential:
+              credentialsRequired && credential.required && !(x.w.credentials ? ${role}))
             x.entry.credentials);
       in
       [
@@ -284,6 +304,8 @@ let
         unrendered = lib.filter
           (name: knownStore name && !(renderedStore storeByName.${name}))
           x.w.reads;
+        authenticationEnvOverrides =
+          lib.intersectLists (lib.attrNames x.w.env) (lib.attrNames anonymousAdminEnv);
       in
       [
         {
@@ -303,6 +325,33 @@ let
           message =
             "nixwatch: dashboard `${x.name}` reads ${listNames unrendered}, which is delivered as a "
             + "chart. The chart owns its Service names, so this module cannot derive its address.";
+        }
+        {
+          assertion = lib.elem x.w.authentication x.entry.authenticationModes;
+          message =
+            "nixwatch: dashboard `${x.name}` selects authentication mode `${x.w.authentication}`, "
+            + "but `${x.entry.image}` implements only ${listNames x.entry.authenticationModes}.";
+        }
+        {
+          assertion = x.w.authentication != "anonymous-admin" || x.w.exposure != "public";
+          message =
+            "nixwatch: dashboard `${x.name}` grants anonymous users administrator access and is "
+            + "publicly exposed. `anonymous-admin` is allowed only on an internal or private-overlay "
+            + "front; choose credential authentication before exposing it publicly.";
+        }
+        {
+          assertion = x.w.authentication != "anonymous-admin" || x.w.credentials == { };
+          message =
+            "nixwatch: dashboard `${x.name}` selects `anonymous-admin` and also declares credentials. "
+            + "The login form is disabled in this mode, so those credentials are inert and misleading; "
+            + "remove them or choose `credentials`.";
+        }
+        {
+          assertion = authenticationEnvOverrides == [ ];
+          message =
+            "nixwatch: dashboard `${x.name}` sets authentication environment "
+            + "${listNames authenticationEnvOverrides} directly. Select `authentication` instead; "
+            + "the mode owns these variables as one checked unit so they cannot contradict each other.";
         }
       ])
     (workloadsOfKind "dashboards");
@@ -359,11 +408,23 @@ let
     (workloadsOfKind "probers");
 
   pathAssertions = lib.optional (onAlarm != [ ] && onObservability != [ ]) {
-    assertion = platform.namespace != platform.alarmNamespace;
+    assertion = !(lib.elem platform.alarmNamespace observabilityNamespaces);
     message =
-      "nixwatch: `nixwatch.cluster.platform.namespace` and `...alarmNamespace` are the same "
-      + "namespace. The alarm and observability paths must not share fate.";
+      "nixwatch: alarm namespace `${platform.alarmNamespace}` is also used by the observability "
+      + "path. The alarm and observability paths must not share fate; move every store, shipper "
+      + "and dashboard out of the alarm namespace.";
   };
+
+  namespaceAssertions = lib.concatMap
+    (x: lib.optional (pathOf x == "observability" && deliveryOf x != "image") {
+      assertion = x.w.namespace == platform.namespace;
+      message =
+        "nixwatch: `${x.name}` selects namespace `${x.w.namespace}`, but its whole objects are "
+        + "delivered as a chart or manifest and already carry their own namespaces. A namespace "
+        + "choice here would change derived reports without changing any object; keep the platform "
+        + "default or change the chart delivery itself.";
+    })
+    allWorkloads;
 
   domainAssertions =
     chartDeliveryAssertions
@@ -374,7 +435,8 @@ let
     ++ dashboardAssertions
     ++ shipperAssertions
     ++ proberAssertions
-    ++ pathAssertions;
+    ++ pathAssertions
+    ++ namespaceAssertions;
 
   domainWarnings = lib.concatMap
     (x: [
@@ -535,6 +597,12 @@ let
   };
 
   dashboardsOptions = sharedOptions // frontedOptions // {
+    authentication = lib.mkOption {
+      type = lib.types.enum [ "credentials" "anonymous-admin" ];
+      default = "credentials";
+      description =
+        "How a person enters this dashboard. Anonymous administrator access is refused on a public front.";
+    };
     reads = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -554,11 +622,6 @@ let
       default = { };
       description = "Black-box targets keyed by a name of the consumer's choosing.";
     };
-  };
-
-  namespaceOption = lib.mkOption {
-    type = lib.types.str;
-    description = "Namespace for every observability-path workload.";
   };
 
   alarmNamespaceOption = lib.mkOption {
@@ -672,7 +735,9 @@ let
     "adopt"
   ];
 
-  frontedEnabledOptions = commonEnabledOptions ++ [ "exposure" "slot" ];
+  observabilityEnabledOptions = commonEnabledOptions ++ [ "namespace" ];
+  frontedObservabilityEnabledOptions = observabilityEnabledOptions ++ [ "exposure" "slot" ];
+  frontedAlarmEnabledOptions = commonEnabledOptions ++ [ "exposure" "slot" ];
 
   mkRoot = { catalogueSet, selectorName, enabled, optionsSet, description }: {
     catalogue = catalogueSet;
@@ -694,49 +759,48 @@ let
       metrics = mkRoot {
         catalogueSet = catalogue.metrics;
         selectorName = "store";
-        enabled = commonEnabledOptions;
+        enabled = observabilityEnabledOptions;
         optionsSet = metricsOptions;
         description = "Metrics stores, keyed by declaration name.";
       };
       logs = mkRoot {
         catalogueSet = catalogue.logs;
         selectorName = "store";
-        enabled = commonEnabledOptions;
+        enabled = observabilityEnabledOptions;
         optionsSet = logsOptions;
         description = "Log stores, keyed by declaration name.";
       };
       traces = mkRoot {
         catalogueSet = catalogue.traces;
         selectorName = "store";
-        enabled = commonEnabledOptions;
+        enabled = observabilityEnabledOptions;
         optionsSet = tracesOptions;
         description = "Trace stores, keyed by declaration name.";
       };
       shippers = mkRoot {
         catalogueSet = catalogue.shippers;
         selectorName = "shipper";
-        enabled = commonEnabledOptions;
+        enabled = observabilityEnabledOptions;
         optionsSet = shippersOptions;
         description = "Log shippers, keyed by declaration name.";
       };
       dashboards = mkRoot {
         catalogueSet = catalogue.dashboards;
         selectorName = "dashboard";
-        enabled = frontedEnabledOptions;
+        enabled = frontedObservabilityEnabledOptions;
         optionsSet = dashboardsOptions;
         description = "Dashboards, keyed by declaration name.";
       };
       probers = mkRoot {
         catalogueSet = catalogue.probers;
         selectorName = "prober";
-        enabled = frontedEnabledOptions;
+        enabled = frontedAlarmEnabledOptions;
         optionsSet = probersOptions;
         description = "Active black-box probers, keyed by declaration name.";
       };
     };
 
     extraPlatformOptions = {
-      namespace = namespaceOption;
       alarmNamespace = alarmNamespaceOption;
       clusterDomain = clusterDomainOption;
     };
