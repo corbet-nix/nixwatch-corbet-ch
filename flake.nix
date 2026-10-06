@@ -19,7 +19,7 @@
     };
 
     nixk3s = {
-      url = "git+https://github.com/corbet-nix/nixk3s-corbet-ch";
+      url = "git+https://git.corbet.ch/corbet-nix/nixk3s-corbet-ch.git?allRefs=1";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.nixidy.follows = "nixidy";
     };
