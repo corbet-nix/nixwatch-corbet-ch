@@ -20,7 +20,7 @@
     # A plain active probe: reachability of some example internal service, checked every
     # minute, allowed to be unhealthy for up to 5 minutes before it pages.
     example-api = {
-      probe = ''curl -sf -o /dev/null --max-time 10 http://example-api.internal/healthz'';
+      probe = "curl -sf -o /dev/null --max-time 10 http://example-api.internal/healthz";
       interval = "1m";
       deadline = "5m";
       severity = "critical";
@@ -33,7 +33,7 @@
     # instead of erroring, which `systemctl is-active` alone reads as healthy forever. Same
     # `probe` primitive as example-api above; the only difference is the one-line snippet.
     example-mount = {
-      probe = ''systemctl is-active --quiet example-mount.service && stat /mnt/example >/dev/null'';
+      probe = "systemctl is-active --quiet example-mount.service && stat /mnt/example >/dev/null";
       interval = "10m";
       deadline = "30m";
       timeout = "20s";
@@ -45,7 +45,7 @@
     # A shared precondition: if egress itself is down, example-api failing is not new
     # information -- it is gated below instead of paging independently.
     example-egress = {
-      probe = ''curl -sf -o /dev/null --max-time 10 https://example.org/generate_204'';
+      probe = "curl -sf -o /dev/null --max-time 10 https://example.org/generate_204";
       interval = "1m";
       deadline = "3m";
       severity = "warning";
@@ -57,7 +57,7 @@
     # this check's tick while example-egress itself reads DOWN, so an egress outage pages
     # once (at example-egress), not twice.
     example-external-api = {
-      probe = ''curl -sf -o /dev/null --max-time 10 https://api.example.org/status'';
+      probe = "curl -sf -o /dev/null --max-time 10 https://api.example.org/status";
       interval = "2m";
       deadline = "10m";
       severity = "warning";

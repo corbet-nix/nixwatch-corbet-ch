@@ -6,22 +6,37 @@
 # shape and same reasoning as checks/assertions.nix (nothing here boots or runs anything --
 # assertions are an eval-time property), kept in its own file because it exercises a distinct
 # option surface (`nixwatch.liveness.*`) with its own fixtures, not `nixwatch.checks.*`.
-{ pkgs, lib, nixpkgs, system, nixwatchModule }:
+{
+  pkgs,
+  lib,
+  nixpkgs,
+  system,
+  nixwatchModule,
+}:
 
 let
   bareStubs = {
     boot.loader.grub.enable = false;
-    fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
+    fileSystems."/" = {
+      device = "none";
+      fsType = "tmpfs";
+    };
     system.stateVersion = "25.05";
   };
 
-  evalNixwatch = extraConfig:
+  evalNixwatch =
+    extraConfig:
     (import (nixpkgs + "/nixos/lib/eval-config.nix") {
       inherit system;
-      modules = [ nixwatchModule extraConfig bareStubs ];
+      modules = [
+        nixwatchModule
+        extraConfig
+        bareStubs
+      ];
     }).config;
 
-  buildFails = extraConfig:
+  buildFails =
+    extraConfig:
     !(builtins.tryEval (builtins.seq (evalNixwatch extraConfig).system.build.toplevel true)).success;
 
   check = name: ok: detail: { inherit name ok detail; };
@@ -36,75 +51,65 @@ let
 in
 [
   # --- healthFile and verifyUnit are mutually exclusive -------------------------------------
-  (check "liveness/healthfile-and-verifyunit-together-fails-the-build"
-    (buildFails {
+  (check "liveness/healthfile-and-verifyunit-together-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.liveness.enable = true;
+    nixwatch.liveness.subjects.example = validSubject // {
+      healthFile = "/run/example/health.json";
+      verifyUnit = "example-verify.service";
+    };
+  }) "expected a subject setting both healthFile and verifyUnit to fail the build, but it succeeded")
+
+  (check "liveness/healthfile-alone-builds-fine" (
+    !(buildFails {
       nixwatch.enable = true;
       nixwatch.liveness.enable = true;
       nixwatch.liveness.subjects.example = validSubject // {
         healthFile = "/run/example/health.json";
-        verifyUnit = "example-verify.service";
       };
     })
-    "expected a subject setting both healthFile and verifyUnit to fail the build, but it succeeded")
+  ) "a subject with only healthFile set should never fail the build on its own")
 
-  (check "liveness/healthfile-alone-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.liveness.enable = true;
-        nixwatch.liveness.subjects.example = validSubject // {
-          healthFile = "/run/example/health.json";
-        };
-      })
-    )
-    "a subject with only healthFile set should never fail the build on its own")
-
-  (check "liveness/verifyunit-alone-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.liveness.enable = true;
-        nixwatch.liveness.subjects.example = validSubject // {
-          verifyUnit = "example-verify.service";
-        };
-      })
-    )
-    "a subject with only verifyUnit set should never fail the build on its own")
-
-  # --- healthDomain requires healthFile ------------------------------------------------------
-  (check "liveness/healthdomain-without-healthfile-fails-the-build"
-    (buildFails {
+  (check "liveness/verifyunit-alone-builds-fine" (
+    !(buildFails {
       nixwatch.enable = true;
       nixwatch.liveness.enable = true;
       nixwatch.liveness.subjects.example = validSubject // {
+        verifyUnit = "example-verify.service";
+      };
+    })
+  ) "a subject with only verifyUnit set should never fail the build on its own")
+
+  # --- healthDomain requires healthFile ------------------------------------------------------
+  (check "liveness/healthdomain-without-healthfile-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.liveness.enable = true;
+    nixwatch.liveness.subjects.example = validSubject // {
+      healthDomain = "firewall";
+    };
+  }) "expected healthDomain with no healthFile to fail the build, but it succeeded")
+
+  (check "liveness/healthdomain-with-healthfile-builds-fine" (
+    !(buildFails {
+      nixwatch.enable = true;
+      nixwatch.liveness.enable = true;
+      nixwatch.liveness.subjects.example = validSubject // {
+        healthFile = "/run/example/health.json";
         healthDomain = "firewall";
       };
     })
-    "expected healthDomain with no healthFile to fail the build, but it succeeded")
-
-  (check "liveness/healthdomain-with-healthfile-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.liveness.enable = true;
-        nixwatch.liveness.subjects.example = validSubject // {
-          healthFile = "/run/example/health.json";
-          healthDomain = "firewall";
-        };
-      })
-    )
-    "healthDomain paired with a real healthFile should never fail the build on its own")
+  ) "healthDomain paired with a real healthFile should never fail the build on its own")
 
   # --- a subject must declare at least one thing to actually check --------------------------
-  (check "liveness/subject-with-nothing-to-check-fails-the-build"
-    (buildFails {
+  (check "liveness/subject-with-nothing-to-check-fails-the-build" (buildFails
+    {
       nixwatch.enable = true;
       nixwatch.liveness.enable = true;
       nixwatch.liveness.subjects.example = {
         moduleEnabled = true;
       };
-    })
-    "expected a subject with no units, healthFile, or verifyUnit to fail the build, but it succeeded")
+    }
+  ) "expected a subject with no units, healthFile, or verifyUnit to fail the build, but it succeeded")
 
   (check "liveness/subject-with-only-units-builds-fine"
     (
@@ -117,28 +122,25 @@ in
         };
       })
     )
-    "a subject declaring only units (no healthFile/verifyUnit) should never fail the build on its own -- its artifact freshness just reads UNKNOWN at runtime")
+    "a subject declaring only units (no healthFile/verifyUnit) should never fail the build on its own -- its artifact freshness just reads UNKNOWN at runtime"
+  )
 
   # --- interval: same duration grammar as checks.<name>.interval ----------------------------
-  (check "liveness/malformed-interval-fails-the-build"
-    (buildFails {
+  (check "liveness/malformed-interval-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.liveness.enable = true;
+    nixwatch.liveness.interval = "banana";
+    nixwatch.liveness.subjects.example = validSubject;
+  }) "expected an unparsable nixwatch.liveness.interval to fail the build, but it succeeded")
+
+  (check "liveness/well-formed-interval-builds-fine" (
+    !(buildFails {
       nixwatch.enable = true;
       nixwatch.liveness.enable = true;
-      nixwatch.liveness.interval = "banana";
+      nixwatch.liveness.interval = "10m";
       nixwatch.liveness.subjects.example = validSubject;
     })
-    "expected an unparsable nixwatch.liveness.interval to fail the build, but it succeeded")
-
-  (check "liveness/well-formed-interval-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.liveness.enable = true;
-        nixwatch.liveness.interval = "10m";
-        nixwatch.liveness.subjects.example = validSubject;
-      })
-    )
-    "a well-formed nixwatch.liveness.interval should never fail the build on its own")
+  ) "a well-formed nixwatch.liveness.interval should never fail the build on its own")
 
   # --- disabled module still builds fine, with no units/healthFile/verifyUnit required either
   (check "liveness/disabled-module-subject-with-nothing-declared-still-requires-a-signal"
@@ -149,7 +151,8 @@ in
         moduleEnabled = false;
       };
     })
-    "expected a subject with no units/healthFile/verifyUnit to fail the build even when moduleEnabled = false -- the assertion is about what the subject CAN EVER check, not about today's enabled state, since flipping moduleEnabled later must not silently start needing a signal that was never declared")
+    "expected a subject with no units/healthFile/verifyUnit to fail the build even when moduleEnabled = false -- the assertion is about what the subject CAN EVER check, not about today's enabled state, since flipping moduleEnabled later must not silently start needing a signal that was never declared"
+  )
 
   # --- the whole surface is optional: nixwatch.liveness left entirely unset builds fine -----
   (check "liveness/unset-liveness-builds-fine"
@@ -164,23 +167,26 @@ in
         };
       })
     )
-    "a host using nixwatch.checks but never touching nixwatch.liveness at all should never fail the build")
+    "a host using nixwatch.checks but never touching nixwatch.liveness at all should never fail the build"
+  )
 
   # --- timer bootstrap follows the same long-initrd-safe contract as named checks -----------
   (check "liveness/timer-seeds-from-activation-not-kernel-boot"
     (
       let
-        timer = (evalNixwatch {
-          nixwatch.enable = true;
-          nixwatch.liveness.enable = true;
-          nixwatch.liveness.interval = "10m";
-          nixwatch.liveness.subjects.example = validSubject;
-        }).systemd.timers.nixwatch-is-it-live.timerConfig;
+        timer =
+          (evalNixwatch {
+            nixwatch.enable = true;
+            nixwatch.liveness.enable = true;
+            nixwatch.liveness.interval = "10m";
+            nixwatch.liveness.subjects.example = validSubject;
+          }).systemd.timers.nixwatch-is-it-live.timerConfig;
       in
       timer.OnActiveSec == "10m"
       && timer.OnUnitActiveSec == "10m"
       && !(timer ? OnBootSec)
       && timer.Persistent == false
     )
-    "the is-it-live timer must seed from its own activation, recur from unit activation, avoid a kernel-boot-relative seed, and carry no persistent cross-boot stamp")
+    "the is-it-live timer must seed from its own activation, recur from unit activation, avoid a kernel-boot-relative seed, and carry no persistent cross-boot stamp"
+  )
 ]

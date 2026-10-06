@@ -120,7 +120,9 @@
       image = "docker.io/victoriametrics/victoria-metrics";
       chart = null;
 
-      ports = { http = 8428; };
+      ports = {
+        http = 8428;
+      };
       primaryPort = "http";
       scheme = "http";
       queryPort = "http";
@@ -130,7 +132,10 @@
       retentionArg = "-retentionPeriod={RETENTION}";
 
       state = {
-        data = { mountPath = "/victoria-metrics-data"; readOnly = false; };
+        data = {
+          mountPath = "/victoria-metrics-data";
+          readOnly = false;
+        };
       };
 
       env = { };
@@ -229,7 +234,9 @@
       image = "docker.io/grafana/loki";
       chart = null;
 
-      ports = { http = 3100; };
+      ports = {
+        http = 3100;
+      };
       primaryPort = "http";
       scheme = "http";
       queryPort = "http";
@@ -239,7 +246,10 @@
       retentionArg = null;
 
       state = {
-        data = { mountPath = "/loki"; readOnly = false; };
+        data = {
+          mountPath = "/loki";
+          readOnly = false;
+        };
       };
 
       env = { };
@@ -329,7 +339,11 @@
 
       # Three ports, two audiences, and they are not interchangeable: OTLP writers may speak
       # either gRPC or HTTP, while the query API answers dashboards and health checks.
-      ports = { http = 3200; otlp-grpc = 4317; otlp-http = 4318; };
+      ports = {
+        http = 3200;
+        otlp-grpc = 4317;
+        otlp-http = 4318;
+      };
       primaryPort = "http";
       scheme = "http";
       queryPort = "http";
@@ -339,7 +353,10 @@
       retentionArg = null;
 
       state = {
-        data = { mountPath = "/var/tempo"; readOnly = false; };
+        data = {
+          mountPath = "/var/tempo";
+          readOnly = false;
+        };
       };
 
       env = { };
@@ -435,11 +452,16 @@
       image = "docker.io/grafana/grafana";
       chart = null;
 
-      ports = { http = 3000; };
+      ports = {
+        http = 3000;
+      };
       primaryPort = "http";
 
       state = {
-        data = { mountPath = "/var/lib/grafana"; readOnly = false; };
+        data = {
+          mountPath = "/var/lib/grafana";
+          readOnly = false;
+        };
       };
 
       env = { };
@@ -454,10 +476,19 @@
       };
 
       credentials = {
-        adminUser = { env = "GF_SECURITY_ADMIN_USER"; required = false; };
-        adminPassword = { env = "GF_SECURITY_ADMIN_PASSWORD"; required = true; };
+        adminUser = {
+          env = "GF_SECURITY_ADMIN_USER";
+          required = false;
+        };
+        adminPassword = {
+          env = "GF_SECURITY_ADMIN_PASSWORD";
+          required = true;
+        };
       };
-      authenticationModes = [ "credentials" "anonymous-admin" ];
+      authenticationModes = [
+        "credentials"
+        "anonymous-admin"
+      ];
 
       note = ''
         The thing a person opens. It is a CONSUMER of the three pillars and never one of them: it
@@ -491,11 +522,16 @@
       image = "ghcr.io/twin/gatus";
       chart = null;
 
-      ports = { http = 8080; };
+      ports = {
+        http = 8080;
+      };
       primaryPort = "http";
 
       state = {
-        data = { mountPath = "/data"; readOnly = false; };
+        data = {
+          mountPath = "/data";
+          readOnly = false;
+        };
       };
 
       env = { };

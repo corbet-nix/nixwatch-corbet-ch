@@ -36,7 +36,12 @@
 #     `config.nixnet.enable or false`) -- nixwatch never imports nixnet, nixboot, or any other
 #     nix* module as a flake input (the same house rule this repo already applies to nixpush;
 #     see modules/default.nix's own header), so it has no way to read that value itself.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.nixwatch.liveness;
@@ -181,40 +186,42 @@ in
 
   config = lib.mkIf cfg.enable {
     assertions =
-      lib.concatMap
-        (name:
-          let subj = cfg.subjects.${name}; in
-          [
-            {
-              assertion = subj.healthFile == null || subj.verifyUnit == null;
-              message = ''
-                nixwatch.liveness.subjects.${name} sets both healthFile and verifyUnit -- a
-                subject has exactly one way of proving its own freshness, never two that could
-                disagree about it. Pick whichever shape this subject's own module actually
-                writes: a shared health document (healthFile/healthDomain) or a boot-time
-                verify unit (verifyUnit).
-              '';
-            }
-            {
-              assertion = subj.healthDomain == null || subj.healthFile != null;
-              message = ''
-                nixwatch.liveness.subjects.${name}.healthDomain = "${toString subj.healthDomain}"
-                is set, but healthFile is not -- a domain name inside a health document that was
-                never declared cannot mean anything. Set healthFile, or drop healthDomain.
-              '';
-            }
-            {
-              assertion = subj.units != [ ] || subj.healthFile != null || subj.verifyUnit != null;
-              message = ''
-                nixwatch.liveness.subjects.${name} declares no units, no healthFile, and no
-                verifyUnit -- a subject with nothing to check can never report anything but a
-                vacuous, permanent DISABLED-or-FRESH, exactly the silent false "all clear" this
-                whole module exists to prevent (the same reasoning modules/default.nix applies
-                to a probe check with no probe script). Declare at least one of the three.
-              '';
-            }
-          ])
-        (lib.attrNames cfg.subjects)
+      lib.concatMap (
+        name:
+        let
+          subj = cfg.subjects.${name};
+        in
+        [
+          {
+            assertion = subj.healthFile == null || subj.verifyUnit == null;
+            message = ''
+              nixwatch.liveness.subjects.${name} sets both healthFile and verifyUnit -- a
+              subject has exactly one way of proving its own freshness, never two that could
+              disagree about it. Pick whichever shape this subject's own module actually
+              writes: a shared health document (healthFile/healthDomain) or a boot-time
+              verify unit (verifyUnit).
+            '';
+          }
+          {
+            assertion = subj.healthDomain == null || subj.healthFile != null;
+            message = ''
+              nixwatch.liveness.subjects.${name}.healthDomain = "${toString subj.healthDomain}"
+              is set, but healthFile is not -- a domain name inside a health document that was
+              never declared cannot mean anything. Set healthFile, or drop healthDomain.
+            '';
+          }
+          {
+            assertion = subj.units != [ ] || subj.healthFile != null || subj.verifyUnit != null;
+            message = ''
+              nixwatch.liveness.subjects.${name} declares no units, no healthFile, and no
+              verifyUnit -- a subject with nothing to check can never report anything but a
+              vacuous, permanent DISABLED-or-FRESH, exactly the silent false "all clear" this
+              whole module exists to prevent (the same reasoning modules/default.nix applies
+              to a probe check with no probe script). Declare at least one of the three.
+            '';
+          }
+        ]
+      ) (lib.attrNames cfg.subjects)
       ++ [
         {
           assertion = durationLib.toSeconds cfg.interval != null;

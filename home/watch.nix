@@ -93,7 +93,9 @@ in
     # The value channel this service's own ExecStart cannot carry inline. Keys match the binary's
     # own FileConfig: gatus_url, socket_path, host_feed.
     xdg.configFile."cksk/config.json".text = builtins.toJSON (
-      { gatus_url = cfg.gatusUrl; }
+      {
+        gatus_url = cfg.gatusUrl;
+      }
       // lib.optionalAttrs (cfg.socketPath != null) { socket_path = cfg.socketPath; }
       // lib.optionalAttrs (cfg.hostFeedPath != null) { host_feed = cfg.hostFeedPath; }
     );

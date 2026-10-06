@@ -28,7 +28,9 @@
 
   # A cluster fact the app grammar refuses to guess: which node holds the directories that node-path
   # state lives on. Set once here instead of on every workload.
-  nixk3s.appPlatform.hostPathNodeSelector = { "kubernetes.io/hostname" = "example-node"; };
+  nixk3s.appPlatform.hostPathNodeSelector = {
+    "kubernetes.io/hostname" = "example-node";
+  };
 
   # The band model, with the layout a consumer would supply. Every value is invented: the model
   # ships no band, no base and no binding of its own.
@@ -149,12 +151,22 @@
     version = "0.0.0";
     slot = 96;
     exposure = "nb";
-    reads = [ "example-metrics" "example-logs" "example-traces" ];
+    reads = [
+      "example-metrics"
+      "example-logs"
+      "example-traces"
+    ];
     state.data.hostPath = "/example/state/dashboard";
     # Required by the catalogue, because the alternative to setting one is not "no password".
     credentials = {
-      adminUser = { secret = "example-dashboard-admin"; key = "user"; };
-      adminPassword = { secret = "example-dashboard-admin"; key = "password"; };
+      adminUser = {
+        secret = "example-dashboard-admin";
+        key = "user";
+      };
+      adminPassword = {
+        secret = "example-dashboard-admin";
+        key = "password";
+      };
     };
   };
 

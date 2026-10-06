@@ -36,25 +36,38 @@
 # required value nobody supplies, fails in CI rather than in somebody's cluster. `withCluster` is
 # false on every system but the one they are declared under -- see flake.nix for why declaring them
 # twice would check nothing twice and break `--all-systems` instead.
-{ pkgs
-, lib
-, nixpkgs
-, system
-, nixwatchModule
-, nixidy
-, clusterModule
-, appsModule
-, addressingModule
-, withCluster
+{
+  pkgs,
+  lib,
+  nixpkgs,
+  system,
+  nixwatchModule,
+  nixidy,
+  clusterModule,
+  appsModule,
+  addressingModule,
+  withCluster,
 }:
 
 let
   durationResults = import ./duration.nix { inherit lib; };
   assertionResults = import ./assertions.nix {
-    inherit pkgs lib nixpkgs system nixwatchModule;
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      nixwatchModule
+      ;
   };
   livenessAssertionResults = import ./liveness-assertions.nix {
-    inherit pkgs lib nixpkgs system nixwatchModule;
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      nixwatchModule
+      ;
   };
 
   results = durationResults ++ assertionResults ++ livenessAssertionResults;
@@ -63,21 +76,18 @@ let
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
 
   eval-tests =
-    if failed != [ ]
-    then
+    if failed != [ ] then
       throw ''
         nixwatch eval-tests FAILED (${toString (builtins.length failed)}/${toString (builtins.length results)}):
         ${report}
       ''
     else
-    # Depending on `passedCount` forces `results`, so the tests genuinely run under
-    # `nix flake check` rather than merely being defined.
-      pkgs.runCommand "nixwatch-eval-tests"
-        { passedCount = toString (builtins.length results); }
-        ''
-          echo "all $passedCount nixwatch eval tests passed"
-          touch $out
-        '';
+      # Depending on `passedCount` forces `results`, so the tests genuinely run under
+      # `nix flake check` rather than merely being defined.
+      pkgs.runCommand "nixwatch-eval-tests" { passedCount = toString (builtins.length results); } ''
+        echo "all $passedCount nixwatch eval tests passed"
+        touch $out
+      '';
 
   # The composed-host check: nixwatch alone (no nixpush anywhere -- see
   # examples/host/configuration.nix's own header for why that absence is itself the point)
@@ -90,9 +100,9 @@ let
     ];
   };
 
-  modules-evaluate =
-    pkgs.writeText "nixwatch-host-drvpath"
-      (builtins.unsafeDiscardStringContext composedHost.config.system.build.toplevel.drvPath);
+  modules-evaluate = pkgs.writeText "nixwatch-host-drvpath" (
+    builtins.unsafeDiscardStringContext composedHost.config.system.build.toplevel.drvPath
+  );
 
   # The cluster half, rendered through the real grammar and the real renderer, from the placeholder
   # values in examples/. Building the environment package forces the whole manifest tree.
@@ -114,10 +124,20 @@ in
 // lib.optionalAttrs (system == "x86_64-linux") {
   timer-reboot-proof = import ./timer-reboot.nix { inherit pkgs nixwatchModule; };
 }
-  // lib.optionalAttrs withCluster {
+// lib.optionalAttrs withCluster {
   cluster-eval = import ./cluster-eval.nix {
-    inherit pkgs lib nixidy clusterModule appsModule addressingModule;
+    inherit
+      pkgs
+      lib
+      nixidy
+      clusterModule
+      appsModule
+      addressingModule
+      ;
   };
 
-  cluster-render = import ./cluster-render.nix { inherit pkgs lib; env = clusterEnv; };
+  cluster-render = import ./cluster-render.nix {
+    inherit pkgs lib;
+    env = clusterEnv;
+  };
 }

@@ -46,7 +46,9 @@ let
   # `send() { ... --title ${lib.escapeShellArg "..."} ... }` in lib/runner.nix); splicing an
   # already-single-quoted value into the middle of a separate double-quoted string would print
   # the literal quote marks instead of escaping anything.
-  subjectBlock = { systemctlCmd, jqCmd }: name: subj:
+  subjectBlock =
+    { systemctlCmd, jqCmd }:
+    name: subj:
     let
       titleStr = if subj.title != null then subj.title else name;
       unitsList = lib.concatStringsSep " " (map lib.escapeShellArg subj.units);
@@ -77,97 +79,102 @@ let
         artifact_detail="no healthFile or verifyUnit declared for this subject -- unit activity is all that can be known"
 
         ${lib.optionalString (subj.healthFile != null) ''
-        # Inserted inside a plain double-quoted shell assignment, UNESCAPED beyond that -- the
-        # same convention lib/runner.nix uses for its own `stateDir` (`STATE_DIR="<value>"`,
-        # never `escapeShellArg`-wrapped), and for the same reason: it lets
-        # checks/liveness-behavior.nix hand in a shell-EXPANDABLE value like "$PWD/health.json"
-        # and have it resolve at RUNTIME inside the build sandbox, rather than needing a
-        # writable absolute path known at Nix eval time. `healthFile` is an operator-set
-        # module option, never external input -- the same trust boundary `stateDir` accepts.
-        subject_healthfile="${subj.healthFile}"
-        if [ ! -f "$subject_healthfile" ]; then
-          artifact_state="UNKNOWN"
-          artifact_detail="health file $subject_healthfile does not exist"
-        else
-          validUntil="$(${jqCmd} -r '.validUntil // empty' "$subject_healthfile" 2>/dev/null || true)"
-          if [ -z "$validUntil" ]; then
+          # Inserted inside a plain double-quoted shell assignment, UNESCAPED beyond that -- the
+          # same convention lib/runner.nix uses for its own `stateDir` (`STATE_DIR="<value>"`,
+          # never `escapeShellArg`-wrapped), and for the same reason: it lets
+          # checks/liveness-behavior.nix hand in a shell-EXPANDABLE value like "$PWD/health.json"
+          # and have it resolve at RUNTIME inside the build sandbox, rather than needing a
+          # writable absolute path known at Nix eval time. `healthFile` is an operator-set
+          # module option, never external input -- the same trust boundary `stateDir` accepts.
+          subject_healthfile="${subj.healthFile}"
+          if [ ! -f "$subject_healthfile" ]; then
             artifact_state="UNKNOWN"
-            artifact_detail="$subject_healthfile has no top-level validUntil -- cannot decide staleness (HEALTH-1/HEALTH-2)"
+            artifact_detail="health file $subject_healthfile does not exist"
           else
-            validEpoch="$(date -d "$validUntil" +%s 2>/dev/null || true)"
-            nowEpoch="$(date +%s)"
-            if [ -z "$validEpoch" ]; then
+            validUntil="$(${jqCmd} -r '.validUntil // empty' "$subject_healthfile" 2>/dev/null || true)"
+            if [ -z "$validUntil" ]; then
               artifact_state="UNKNOWN"
-              artifact_detail="$subject_healthfile: validUntil \"$validUntil\" does not parse as a timestamp"
-            elif [ "$nowEpoch" -ge "$validEpoch" ]; then
-              artifact_state="STALE"
-              artifact_detail="$subject_healthfile: validUntil $validUntil has passed -- HEALTH-2: silence reads as red, not as the last value it ever reported"
+              artifact_detail="$subject_healthfile has no top-level validUntil -- cannot decide staleness (HEALTH-1/HEALTH-2)"
             else
-              ${if subj.healthDomain != null then ''
-              # jq FILTER text, not a shell argument -- `healthDomain` is spliced directly into
-              # the jq program below (never through escapeShellArg, which would wrongly quote
-              # it as jq syntax rather than as a jq object key). Same trust boundary as every
-              # other operator-authored Nix string this repo splices into a generated script
-              # (a check's own `probe`, `channel`); this is config, never external input.
-              domainState="$(${jqCmd} -r '.subjects.${subj.healthDomain}.state // empty' "$subject_healthfile" 2>/dev/null || true)"
-              if [ -z "$domainState" ]; then
+              validEpoch="$(date -d "$validUntil" +%s 2>/dev/null || true)"
+              nowEpoch="$(date +%s)"
+              if [ -z "$validEpoch" ]; then
                 artifact_state="UNKNOWN"
-                artifact_detail="$subject_healthfile has no .subjects.${subj.healthDomain}.state"
-              elif [ "$domainState" = "green" ] || [ "$domainState" = "up" ] || [ "$domainState" = "ok" ]; then
-                artifact_state="FRESH"
-                artifact_detail="fresh, domain ${subj.healthDomain} reports $domainState (valid until $validUntil)"
+                artifact_detail="$subject_healthfile: validUntil \"$validUntil\" does not parse as a timestamp"
+              elif [ "$nowEpoch" -ge "$validEpoch" ]; then
+                artifact_state="STALE"
+                artifact_detail="$subject_healthfile: validUntil $validUntil has passed -- HEALTH-2: silence reads as red, not as the last value it ever reported"
               else
-                artifact_state="DOWN"
-                artifact_detail="fresh but domain ${subj.healthDomain} itself reports $domainState (valid until $validUntil)"
+                ${
+                  if subj.healthDomain != null then
+                    ''
+                      # jq FILTER text, not a shell argument -- `healthDomain` is spliced directly into
+                      # the jq program below (never through escapeShellArg, which would wrongly quote
+                      # it as jq syntax rather than as a jq object key). Same trust boundary as every
+                      # other operator-authored Nix string this repo splices into a generated script
+                      # (a check's own `probe`, `channel`); this is config, never external input.
+                      domainState="$(${jqCmd} -r '.subjects.${subj.healthDomain}.state // empty' "$subject_healthfile" 2>/dev/null || true)"
+                      if [ -z "$domainState" ]; then
+                        artifact_state="UNKNOWN"
+                        artifact_detail="$subject_healthfile has no .subjects.${subj.healthDomain}.state"
+                      elif [ "$domainState" = "green" ] || [ "$domainState" = "up" ] || [ "$domainState" = "ok" ]; then
+                        artifact_state="FRESH"
+                        artifact_detail="fresh, domain ${subj.healthDomain} reports $domainState (valid until $validUntil)"
+                      else
+                        artifact_state="DOWN"
+                        artifact_detail="fresh but domain ${subj.healthDomain} itself reports $domainState (valid until $validUntil)"
+                      fi
+                    ''
+                  else
+                    ''
+                      artifact_state="FRESH"
+                      artifact_detail="fresh (valid until $validUntil)"
+                    ''
+                }
               fi
-              '' else ''
-              artifact_state="FRESH"
-              artifact_detail="fresh (valid until $validUntil)"
-              ''}
             fi
           fi
-        fi
         ''}
 
         ${lib.optionalString (subj.verifyUnit != null) ''
-        subject_verifyunit=${lib.escapeShellArg subj.verifyUnit}
-        show="$(${systemctlCmd} show -p ActiveState,Result,ExecMainStartTimestamp,ExecMainStatus "$subject_verifyunit" 2>/dev/null || true)"
-        if [ -z "$show" ]; then
-          artifact_state="UNKNOWN"
-          artifact_detail="verify unit $subject_verifyunit not found"
-        else
-          activeState="$(printf '%s\n' "$show" | sed -n 's/^ActiveState=//p')"
-          result="$(printf '%s\n' "$show" | sed -n 's/^Result=//p')"
-          startTs="$(printf '%s\n' "$show" | sed -n 's/^ExecMainStartTimestamp=//p')"
-          mainStatus="$(printf '%s\n' "$show" | sed -n 's/^ExecMainStatus=//p')"
-          if [ -z "$startTs" ]; then
+          subject_verifyunit=${lib.escapeShellArg subj.verifyUnit}
+          show="$(${systemctlCmd} show -p ActiveState,Result,ExecMainStartTimestamp,ExecMainStatus "$subject_verifyunit" 2>/dev/null || true)"
+          if [ -z "$show" ]; then
             artifact_state="UNKNOWN"
-            artifact_detail="verify unit $subject_verifyunit has not run yet (no ExecMainStartTimestamp)"
+            artifact_detail="verify unit $subject_verifyunit not found"
           else
-            # `systemctl show -p UserspaceTimestamp` with NO unit queries the manager itself,
-            # not any one unit -- "if no unit name is specified, the manager itself will be
-            # inspected" (systemctl(1)). This is the only clock a boot-once verify unit (no
-            # validUntil of its own) can be judged fresh against: did it run THIS boot, not
-            # merely at some point in the past.
-            bootLine="$(${systemctlCmd} show -p UserspaceTimestamp 2>/dev/null || true)"
-            bootTs="''${bootLine#UserspaceTimestamp=}"
-            startEpoch="$(date -d "$startTs" +%s 2>/dev/null || true)"
-            bootEpoch="$(date -d "$bootTs" +%s 2>/dev/null || true)"
-            if [ -z "$startEpoch" ] || [ -z "$bootEpoch" ]; then
+            activeState="$(printf '%s\n' "$show" | sed -n 's/^ActiveState=//p')"
+            result="$(printf '%s\n' "$show" | sed -n 's/^Result=//p')"
+            startTs="$(printf '%s\n' "$show" | sed -n 's/^ExecMainStartTimestamp=//p')"
+            mainStatus="$(printf '%s\n' "$show" | sed -n 's/^ExecMainStatus=//p')"
+            if [ -z "$startTs" ]; then
               artifact_state="UNKNOWN"
-              artifact_detail="verify unit $subject_verifyunit: could not parse its own timestamp or this boot's own UserspaceTimestamp"
-            elif [ "$startEpoch" -lt "$bootEpoch" ]; then
-              artifact_state="STALE"
-              artifact_detail="verify unit $subject_verifyunit last ran at $startTs, before this boot -- it has not run since the machine came up"
-            elif [ "$activeState" = "active" ] && { [ "$result" = "success" ] || [ "$mainStatus" = "0" ]; }; then
-              artifact_state="FRESH"
-              artifact_detail="verify unit $subject_verifyunit ran this boot at $startTs and passed"
+              artifact_detail="verify unit $subject_verifyunit has not run yet (no ExecMainStartTimestamp)"
             else
-              artifact_state="DOWN"
-              artifact_detail="verify unit $subject_verifyunit ran this boot at $startTs and reported failure (result=''${result:-?}, exit=''${mainStatus:-?})"
+              # `systemctl show -p UserspaceTimestamp` with NO unit queries the manager itself,
+              # not any one unit -- "if no unit name is specified, the manager itself will be
+              # inspected" (systemctl(1)). This is the only clock a boot-once verify unit (no
+              # validUntil of its own) can be judged fresh against: did it run THIS boot, not
+              # merely at some point in the past.
+              bootLine="$(${systemctlCmd} show -p UserspaceTimestamp 2>/dev/null || true)"
+              bootTs="''${bootLine#UserspaceTimestamp=}"
+              startEpoch="$(date -d "$startTs" +%s 2>/dev/null || true)"
+              bootEpoch="$(date -d "$bootTs" +%s 2>/dev/null || true)"
+              if [ -z "$startEpoch" ] || [ -z "$bootEpoch" ]; then
+                artifact_state="UNKNOWN"
+                artifact_detail="verify unit $subject_verifyunit: could not parse its own timestamp or this boot's own UserspaceTimestamp"
+              elif [ "$startEpoch" -lt "$bootEpoch" ]; then
+                artifact_state="STALE"
+                artifact_detail="verify unit $subject_verifyunit last ran at $startTs, before this boot -- it has not run since the machine came up"
+              elif [ "$activeState" = "active" ] && { [ "$result" = "success" ] || [ "$mainStatus" = "0" ]; }; then
+                artifact_state="FRESH"
+                artifact_detail="verify unit $subject_verifyunit ran this boot at $startTs and passed"
+              else
+                artifact_state="DOWN"
+                artifact_detail="verify unit $subject_verifyunit ran this boot at $startTs and reported failure (result=''${result:-?}, exit=''${mainStatus:-?})"
+              fi
             fi
           fi
-        fi
         ''}
 
         if [ "$units_ok" -eq 0 ]; then
@@ -202,10 +209,21 @@ in
   #       DOWN; one wired as `[ $? -ne 1 ]` accepts UNKNOWN as tolerable and only pages on
   #       decisive badness -- the choice belongs to whoever wires the check, never to this
   #       script. See README's "is-it-live" section for the wiring pattern.
-  mkLivenessReport = { subjects, systemctlCmd, jqCmd }:
+  mkLivenessReport =
+    {
+      subjects,
+      systemctlCmd,
+      jqCmd,
+    }:
     pkgs.writeShellScriptBin "nixwatch-is-it-live" ''
       set -uo pipefail   # no -e: any one subject's own bad reading is DATA, never an engine crash
-      export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.bash pkgs.gnused ]}:$PATH
+      export PATH=${
+        lib.makeBinPath [
+          pkgs.coreutils
+          pkgs.bash
+          pkgs.gnused
+        ]
+      }:$PATH
       # `date -d` parses a weekday-prefixed systemd timestamp ("Thu 2026-08-06 09:00:00 UTC")
       # -- locale-independent parsing needs the C locale explicitly, the same reason
       # nixboot-verify forces `LC_ALL=C` on its own `bootctl status` call rather than trusting
@@ -215,7 +233,9 @@ in
       overall_bad=0
       overall_unknown=0
 
-      ${lib.concatStringsSep "\n" (lib.mapAttrsToList (subjectBlock { inherit systemctlCmd jqCmd; }) subjects)}
+      ${lib.concatStringsSep "\n" (
+        lib.mapAttrsToList (subjectBlock { inherit systemctlCmd jqCmd; }) subjects
+      )}
 
       if [ "$overall_bad" -eq 1 ]; then
         exit 1

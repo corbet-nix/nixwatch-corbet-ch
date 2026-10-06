@@ -24,7 +24,11 @@
 # backward is EXACTLY what really does happen, from the script's own point of view, between
 # two ticks separated by real wall-clock time; the only thing faked is which wall-clock the
 # test runs on, never the script's own logic path.
-{ pkgs, lib, system }:
+{
+  pkgs,
+  lib,
+  system,
+}:
 
 let
   durationLib = import ../lib/duration.nix { inherit lib; };
@@ -47,7 +51,16 @@ let
   # to be running in -- always writable, since it's the build's own working directory.
   stateDir = "$PWD/state";
 
-  mkRunner = name: check: runnerLib.mkCheckRunner { inherit name check stateDir nixpushCmd; };
+  mkRunner =
+    name: check:
+    runnerLib.mkCheckRunner {
+      inherit
+        name
+        check
+        stateDir
+        nixpushCmd
+        ;
+    };
 
   # Every field `lib/runner.nix` might read is set explicitly below, even where a real
   # `nixwatch.checks.<name>` submodule would supply a default -- these are plain Nix
@@ -141,9 +154,13 @@ let
   hangCheckScript = mkRunner "hang-check" hangCheck;
 in
 pkgs.runCommand "nixwatch-behavior-proof"
-{
-  nativeBuildInputs = [ pkgs.coreutils pkgs.bash pkgs.gnugrep ];
-}
+  {
+    nativeBuildInputs = [
+      pkgs.coreutils
+      pkgs.bash
+      pkgs.gnugrep
+    ];
+  }
   ''
     set -euo pipefail
     export NIXWATCH_TEST_LOG="$PWD/nixpush.log"

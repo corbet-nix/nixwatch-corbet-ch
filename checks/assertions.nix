@@ -14,12 +14,21 @@
 # test-only dependency look like a real one, and nixstorage's own checks/layout.nix documents
 # hitting exactly this question before landing on the same answer -- fake the CONTRACT
 # inline, not the dependency.
-{ pkgs, lib, nixpkgs, system, nixwatchModule }:
+{
+  pkgs,
+  lib,
+  nixpkgs,
+  system,
+  nixwatchModule,
+}:
 
 let
   bareStubs = {
     boot.loader.grub.enable = false;
-    fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
+    fileSystems."/" = {
+      device = "none";
+      fsType = "tmpfs";
+    };
     system.stateVersion = "25.05";
   };
 
@@ -30,7 +39,10 @@ let
   nixpushStub = { lib, ... }: {
     options.nixpush = {
       enable = lib.mkEnableOption "fake nixpush stand-in, checks-only, never the real thing";
-      package = lib.mkOption { type = lib.types.package; default = pkgs.hello; };
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = pkgs.hello;
+      };
       channels = lib.mkOption {
         type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
         default = { };
@@ -42,26 +54,40 @@ let
   # proves nixwatch's own claim that it works standalone, with no sibling present at all
   # (the same "does this module survive a host that never imported X" question
   # nixstorage's own modules/layout.nix answers for `nixstorage.disks`).
-  evalNixwatch = extraConfig:
+  evalNixwatch =
+    extraConfig:
     (import (nixpkgs + "/nixos/lib/eval-config.nix") {
       inherit system;
-      modules = [ nixwatchModule extraConfig bareStubs ];
+      modules = [
+        nixwatchModule
+        extraConfig
+        bareStubs
+      ];
     }).config;
 
-  buildFails = extraConfig:
+  buildFails =
+    extraConfig:
     !(builtins.tryEval (builtins.seq (evalNixwatch extraConfig).system.build.toplevel true)).success;
 
   # `evalNixwatchWithNixpush`: nixwatch PLUS the fake nixpush stub -- used only by the
   # fixtures below that specifically exercise the `channel` assertion's "nixpush IS present"
   # branch.
-  evalNixwatchWithNixpush = extraConfig:
+  evalNixwatchWithNixpush =
+    extraConfig:
     (import (nixpkgs + "/nixos/lib/eval-config.nix") {
       inherit system;
-      modules = [ nixwatchModule nixpushStub extraConfig bareStubs ];
+      modules = [
+        nixwatchModule
+        nixpushStub
+        extraConfig
+        bareStubs
+      ];
     }).config;
 
-  buildFailsWithNixpush = extraConfig:
-    !(builtins.tryEval (builtins.seq (evalNixwatchWithNixpush extraConfig).system.build.toplevel true)).success;
+  buildFailsWithNixpush =
+    extraConfig:
+    !(builtins.tryEval (builtins.seq (evalNixwatchWithNixpush extraConfig).system.build.toplevel true))
+    .success;
 
   check = name: ok: detail: { inherit name ok detail; };
 
@@ -76,95 +102,98 @@ let
 in
 [
   # --- the non-negotiable #1: deadline shorter than interval can never pass ----------------
-  (check "checks/deadline-shorter-than-interval-fails-the-build"
-    (buildFails {
+  (check "checks/deadline-shorter-than-interval-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      interval = "5m";
+      deadline = "1m";
+    };
+  }) "expected a deadline shorter than its own interval to fail the build, but it succeeded")
+
+  (check "checks/deadline-equal-to-interval-builds-fine" (
+    !(buildFails {
       nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { interval = "5m"; deadline = "1m"; };
+      nixwatch.checks.example = validCheck // {
+        interval = "5m";
+        deadline = "5m";
+      };
     })
-    "expected a deadline shorter than its own interval to fail the build, but it succeeded")
+  ) "a deadline exactly equal to interval should never fail the build on its own")
 
-  (check "checks/deadline-equal-to-interval-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.checks.example = validCheck // { interval = "5m"; deadline = "5m"; };
-      })
-    )
-    "a deadline exactly equal to interval should never fail the build on its own")
-
-  (check "checks/deadline-longer-than-interval-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.checks.example = validCheck // { interval = "1m"; deadline = "5m"; };
-      })
-    )
-    "the base valid fixture (deadline > interval) should never fail the build on its own")
+  (check "checks/deadline-longer-than-interval-builds-fine" (
+    !(buildFails {
+      nixwatch.enable = true;
+      nixwatch.checks.example = validCheck // {
+        interval = "1m";
+        deadline = "5m";
+      };
+    })
+  ) "the base valid fixture (deadline > interval) should never fail the build on its own")
 
   # --- malformed durations, both fields, all three duration options -----------------------
-  (check "checks/malformed-interval-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { interval = "banana"; };
-    })
-    "expected an unparsable interval to fail the build, but it succeeded")
+  (check "checks/malformed-interval-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      interval = "banana";
+    };
+  }) "expected an unparsable interval to fail the build, but it succeeded")
 
-  (check "checks/malformed-deadline-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { deadline = "banana"; };
-    })
-    "expected an unparsable deadline to fail the build, but it succeeded")
+  (check "checks/malformed-deadline-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      deadline = "banana";
+    };
+  }) "expected an unparsable deadline to fail the build, but it succeeded")
 
-  (check "checks/malformed-timeout-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { timeout = "banana"; };
-    })
-    "expected an unparsable timeout to fail the build, but it succeeded")
+  (check "checks/malformed-timeout-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      timeout = "banana";
+    };
+  }) "expected an unparsable timeout to fail the build, but it succeeded")
 
-  (check "checks/well-formed-durations-build-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.checks.example = validCheck // { timeout = "10s"; };
-      })
-    )
-    "well-formed interval/deadline/timeout should never fail the build on their own")
+  (check "checks/well-formed-durations-build-fine" (
+    !(buildFails {
+      nixwatch.enable = true;
+      nixwatch.checks.example = validCheck // {
+        timeout = "10s";
+      };
+    })
+  ) "well-formed interval/deadline/timeout should never fail the build on their own")
 
   # --- kind = "probe" without a probe script ------------------------------------------------
-  (check "checks/probe-kind-without-probe-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = builtins.removeAttrs validCheck [ "probe" ] // { kind = "probe"; };
-    })
-    "expected kind = \"probe\" with no probe script to fail the build, but it succeeded")
+  (check "checks/probe-kind-without-probe-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = builtins.removeAttrs validCheck [ "probe" ] // {
+      kind = "probe";
+    };
+  }) "expected kind = \"probe\" with no probe script to fail the build, but it succeeded")
 
-  (check "checks/probe-kind-with-probe-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.checks.example = validCheck // { kind = "probe"; };
-      })
-    )
-    "kind = \"probe\" with a probe script set should never fail the build on its own")
+  (check "checks/probe-kind-with-probe-builds-fine" (
+    !(buildFails {
+      nixwatch.enable = true;
+      nixwatch.checks.example = validCheck // {
+        kind = "probe";
+      };
+    })
+  ) "kind = \"probe\" with a probe script set should never fail the build on its own")
 
   # --- recoverAfter: malformed duration, and forbidden under kind = "heartbeat" -----------
-  (check "checks/malformed-recoverAfter-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { recoverAfter = "banana"; };
-    })
-    "expected an unparsable recoverAfter to fail the build, but it succeeded")
+  (check "checks/malformed-recoverAfter-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      recoverAfter = "banana";
+    };
+  }) "expected an unparsable recoverAfter to fail the build, but it succeeded")
 
-  (check "checks/well-formed-recoverAfter-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.checks.example = validCheck // { recoverAfter = "10s"; };
-      })
-    )
-    "a well-formed recoverAfter should never fail the build on its own")
+  (check "checks/well-formed-recoverAfter-builds-fine" (
+    !(buildFails {
+      nixwatch.enable = true;
+      nixwatch.checks.example = validCheck // {
+        recoverAfter = "10s";
+      };
+    })
+  ) "a well-formed recoverAfter should never fail the build on its own")
 
   (check "checks/unset-recoverAfter-builds-fine"
     (
@@ -173,76 +202,82 @@ in
         nixwatch.checks.example = validCheck;
       })
     )
-    "leaving recoverAfter unset (null) should never fail the build -- it is the pre-existing, immediate-flip default")
+    "leaving recoverAfter unset (null) should never fail the build -- it is the pre-existing, immediate-flip default"
+  )
 
-  (check "checks/heartbeat-kind-with-recoverAfter-set-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = builtins.removeAttrs validCheck [ "probe" ] // { kind = "heartbeat"; recoverAfter = "10s"; };
-    })
-    "expected kind = \"heartbeat\" with recoverAfter set to fail the build, but it succeeded")
+  (check "checks/heartbeat-kind-with-recoverAfter-set-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = builtins.removeAttrs validCheck [ "probe" ] // {
+      kind = "heartbeat";
+      recoverAfter = "10s";
+    };
+  }) "expected kind = \"heartbeat\" with recoverAfter set to fail the build, but it succeeded")
 
   # --- kind = "heartbeat" must not also set probe -------------------------------------------
-  (check "checks/heartbeat-kind-with-probe-set-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { kind = "heartbeat"; probe = "exit 0"; };
-    })
-    "expected kind = \"heartbeat\" with a probe script set to fail the build, but it succeeded")
+  (check "checks/heartbeat-kind-with-probe-set-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      kind = "heartbeat";
+      probe = "exit 0";
+    };
+  }) "expected kind = \"heartbeat\" with a probe script set to fail the build, but it succeeded")
 
-  (check "checks/heartbeat-kind-without-probe-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.checks.example = builtins.removeAttrs validCheck [ "probe" ] // { kind = "heartbeat"; };
-      })
-    )
-    "kind = \"heartbeat\" with no probe script should never fail the build on its own")
+  (check "checks/heartbeat-kind-without-probe-builds-fine" (
+    !(buildFails {
+      nixwatch.enable = true;
+      nixwatch.checks.example = builtins.removeAttrs validCheck [ "probe" ] // {
+        kind = "heartbeat";
+      };
+    })
+  ) "kind = \"heartbeat\" with no probe script should never fail the build on its own")
 
   # --- gatedBy: self-reference, unknown reference, valid reference ------------------------
-  (check "checks/gatedby-self-reference-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { gatedBy = "example"; };
-    })
-    "expected a check gating itself to fail the build, but it succeeded")
+  (check "checks/gatedby-self-reference-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      gatedBy = "example";
+    };
+  }) "expected a check gating itself to fail the build, but it succeeded")
 
-  (check "checks/gatedby-unknown-check-fails-the-build"
-    (buildFails {
-      nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { gatedBy = "does-not-exist"; };
-    })
-    "expected gatedBy naming an undeclared check to fail the build, but it succeeded")
+  (check "checks/gatedby-unknown-check-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      gatedBy = "does-not-exist";
+    };
+  }) "expected gatedBy naming an undeclared check to fail the build, but it succeeded")
 
-  (check "checks/gatedby-valid-reference-builds-fine"
-    (
-      !(buildFails {
-        nixwatch.enable = true;
-        nixwatch.checks.gate = validCheck;
-        nixwatch.checks.example = validCheck // { gatedBy = "gate"; };
-      })
-    )
-    "a check gated by another, real, declared check should never fail the build on its own")
+  (check "checks/gatedby-valid-reference-builds-fine" (
+    !(buildFails {
+      nixwatch.enable = true;
+      nixwatch.checks.gate = validCheck;
+      nixwatch.checks.example = validCheck // {
+        gatedBy = "gate";
+      };
+    })
+  ) "a check gated by another, real, declared check should never fail the build on its own")
 
   # --- channel: asserted against nixpush.channels ONLY when nixpush.enable is true ---------
   (check "checks/undeclared-channel-fails-the-build-when-nixpush-enabled"
     (buildFailsWithNixpush {
       nixpush.enable = true;
       nixwatch.enable = true;
-      nixwatch.checks.example = validCheck // { channel = "does-not-exist"; };
+      nixwatch.checks.example = validCheck // {
+        channel = "does-not-exist";
+      };
     })
-    "expected an undeclared nixpush channel to fail the build when nixpush.enable = true, but it succeeded")
+    "expected an undeclared nixpush channel to fail the build when nixpush.enable = true, but it succeeded"
+  )
 
-  (check "checks/declared-channel-builds-fine-when-nixpush-enabled"
-    (
-      !(buildFailsWithNixpush {
-        nixpush.enable = true;
-        nixpush.channels.example = { };
-        nixwatch.enable = true;
-        nixwatch.checks.example = validCheck // { channel = "example"; };
-      })
-    )
-    "a channel actually declared in nixpush.channels should never fail the build on its own")
+  (check "checks/declared-channel-builds-fine-when-nixpush-enabled" (
+    !(buildFailsWithNixpush {
+      nixpush.enable = true;
+      nixpush.channels.example = { };
+      nixwatch.enable = true;
+      nixwatch.checks.example = validCheck // {
+        channel = "example";
+      };
+    })
+  ) "a channel actually declared in nixpush.channels should never fail the build on its own")
 
   # --- the graceful, ungated path: nixpush not present in the composed system AT ALL --------
   (check "checks/unvalidated-channel-builds-fine-when-nixpush-absent"
@@ -253,24 +288,29 @@ in
         # the defensive read (`config.nixpush.enable or false`) degrades to "unchecked"
         # rather than throwing an "attribute missing" error of its own.
         nixwatch.enable = true;
-        nixwatch.checks.example = validCheck // { channel = "anything-at-all"; };
+        nixwatch.checks.example = validCheck // {
+          channel = "anything-at-all";
+        };
       })
     )
-    "a check's channel must never be validated against nixpush.channels when nixpush is not imported into the composed system at all")
+    "a check's channel must never be validated against nixpush.channels when nixpush is not imported into the composed system at all"
+  )
 
   # --- timer bootstrap: recurrence must start even when userspace begins late ---------------
   (check "checks/timer-seeds-from-activation-not-kernel-boot"
     (
       let
-        timer = (evalNixwatch {
-          nixwatch.enable = true;
-          nixwatch.checks.example = validCheck;
-        }).systemd.timers.nixwatch-check-example.timerConfig;
+        timer =
+          (evalNixwatch {
+            nixwatch.enable = true;
+            nixwatch.checks.example = validCheck;
+          }).systemd.timers.nixwatch-check-example.timerConfig;
       in
       timer.OnActiveSec == validCheck.interval
       && timer.OnUnitActiveSec == validCheck.interval
       && !(timer ? OnBootSec)
       && timer.Persistent == false
     )
-    "a check timer must seed from its own activation, recur from unit activation, avoid a kernel-boot-relative seed, and carry no persistent cross-boot stamp")
+    "a check timer must seed from its own activation, recur from unit activation, avoid a kernel-boot-relative seed, and carry no persistent cross-boot stamp"
+  )
 ]

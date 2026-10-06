@@ -25,10 +25,19 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixidy, nixk3s }:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      nixidy,
+      nixk3s,
+    }:
     let
       lib = nixpkgs.lib;
-      supportedSystems = [ "x86_64-linux" "aarch64-linux" ];
+      supportedSystems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
       forAllSystems = lib.genAttrs supportedSystems;
       pkgsFor = system: import nixpkgs { inherit system; };
 
@@ -78,17 +87,24 @@
       # own `lib.buildLayoutImage`/`lib.partitionRoles`.
       lib.parseDurationSeconds = (import ./lib/duration.nix { inherit lib; }).toSeconds;
 
-      checks = forAllSystems (system:
+      checks = forAllSystems (
+        system:
         import ./checks {
           pkgs = pkgsFor system;
-          inherit lib nixpkgs system nixidy;
+          inherit
+            lib
+            nixpkgs
+            system
+            nixidy
+            ;
           withCluster = system == clusterCheckSystem;
           nixwatchModule = self.nixosModules.nixwatch;
           clusterModule = self.nixidyModules.nixwatch;
           appsModule = nixk3s.nixidyModules.apps;
           addressingModule = nixk3s.nixidyModules.addressing;
-        });
+        }
+      );
 
-      formatter = forAllSystems (system: (pkgsFor system).nixpkgs-fmt);
+      formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
     };
 }

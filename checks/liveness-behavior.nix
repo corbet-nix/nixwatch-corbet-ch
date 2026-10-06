@@ -13,7 +13,11 @@
 # real `+1 day`/`-1 day`/etc. at the moment this proof actually runs -- never a faked clock.
 # What's faked is only ever `systemctl`'s own opinion of unit state, exactly parallel to how
 # checks/behavior.nix fakes only `nixpush`, never `date`.
-{ pkgs, lib, system }:
+{
+  pkgs,
+  lib,
+  system,
+}:
 
 let
   livenessLib = import ../lib/liveness.nix { inherit pkgs lib; };
@@ -52,11 +56,13 @@ let
     esac
   '';
 
-  mkReport = subjects: livenessLib.mkLivenessReport {
-    inherit subjects;
-    systemctlCmd = "${fakeSystemctl}/bin/systemctl";
-    jqCmd = "${pkgs.jq}/bin/jq";
-  };
+  mkReport =
+    subjects:
+    livenessLib.mkLivenessReport {
+      inherit subjects;
+      systemctlCmd = "${fakeSystemctl}/bin/systemctl";
+      jqCmd = "${pkgs.jq}/bin/jq";
+    };
 
   # Every field lib/liveness.nix might read is set explicitly below, even where a real
   # `nixwatch.liveness.subjects.<name>` submodule would supply a default -- same reasoning
@@ -72,19 +78,38 @@ let
     verifyUnit = null;
   };
 
-  disabledSubject = baseSubject // { moduleEnabled = false; units = [ "example.service" ]; };
-  unitsOnlySubject = baseSubject // { units = [ "example.service" ]; };
-  unitsDownSubject = baseSubject // { units = [ "example.service" ]; };
-  healthFreshSubject = baseSubject // { healthFile = "$PWD/health-fresh.json"; };
-  healthStaleSubject = baseSubject // { healthFile = "$PWD/health-stale.json"; };
-  healthMissingSubject = baseSubject // { healthFile = "$PWD/health-missing.json"; };
+  disabledSubject = baseSubject // {
+    moduleEnabled = false;
+    units = [ "example.service" ];
+  };
+  unitsOnlySubject = baseSubject // {
+    units = [ "example.service" ];
+  };
+  unitsDownSubject = baseSubject // {
+    units = [ "example.service" ];
+  };
+  healthFreshSubject = baseSubject // {
+    healthFile = "$PWD/health-fresh.json";
+  };
+  healthStaleSubject = baseSubject // {
+    healthFile = "$PWD/health-stale.json";
+  };
+  healthMissingSubject = baseSubject // {
+    healthFile = "$PWD/health-missing.json";
+  };
   healthDomainRedSubject = baseSubject // {
     healthFile = "$PWD/health-domain.json";
     healthDomain = "firewall";
   };
-  verifyFreshSubject = baseSubject // { verifyUnit = "example-verify.service"; };
-  verifyStaleSubject = baseSubject // { verifyUnit = "example-verify.service"; };
-  verifyMissingSubject = baseSubject // { verifyUnit = "does-not-exist.service"; };
+  verifyFreshSubject = baseSubject // {
+    verifyUnit = "example-verify.service";
+  };
+  verifyStaleSubject = baseSubject // {
+    verifyUnit = "example-verify.service";
+  };
+  verifyMissingSubject = baseSubject // {
+    verifyUnit = "does-not-exist.service";
+  };
 
   reportDisabled = mkReport { example = disabledSubject; };
   reportUnitsOnly = mkReport { example = unitsOnlySubject; };
@@ -107,17 +132,26 @@ let
   # Each names a DIFFERENT unit -- the fake systemctl's `is-active` fixture is keyed by unit
   # name, not by subject name, so two subjects sharing one unit would collide on one fixture
   # file and could never be driven to two different states in the same scenario.
-  mixedDownSubject = baseSubject // { units = [ "mixed-down.service" ]; };
-  mixedUnknownSubject = baseSubject // { units = [ "mixed-unknown.service" ]; };
+  mixedDownSubject = baseSubject // {
+    units = [ "mixed-down.service" ];
+  };
+  mixedUnknownSubject = baseSubject // {
+    units = [ "mixed-unknown.service" ];
+  };
   reportMixedDownUnknown = mkReport {
     down = mixedDownSubject;
     unknown = mixedUnknownSubject;
   };
 in
 pkgs.runCommand "nixwatch-liveness-behavior-proof"
-{
-  nativeBuildInputs = [ pkgs.coreutils pkgs.bash pkgs.gnugrep pkgs.jq ];
-}
+  {
+    nativeBuildInputs = [
+      pkgs.coreutils
+      pkgs.bash
+      pkgs.gnugrep
+      pkgs.jq
+    ];
+  }
   ''
     set -euo pipefail
     export FAKE_SYSTEMCTL_DIR="$PWD/fake-systemctl"

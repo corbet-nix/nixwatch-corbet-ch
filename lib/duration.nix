@@ -34,11 +34,13 @@ in
   # failure with a readable message; keeping the parser itself total (no throw) is what lets
   # checks/duration.nix assert on malformed input as an ordinary value comparison
   # (`toSeconds "banana" == null`) rather than having to catch an exception.
-  toSeconds = s:
+  toSeconds =
+    s:
     let
       m = builtins.match "([0-9]+)(s|m|h|d)?" s;
     in
-    if m == null then null
+    if m == null then
+      null
     else
       let
         n = lib.toInt (builtins.elemAt m 0);
