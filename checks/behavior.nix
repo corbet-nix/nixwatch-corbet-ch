@@ -131,6 +131,13 @@ let
   };
   recoverCheckScript = mkRunner "recover-check" recoverCheck;
 
+  # A probe that repeats its alert while it stays DOWN (reAlertAfter = "10s"), in both state-machine shapes
+  # (without and with recoverAfter). Elapsed time is simulated by rewriting the last-alert marker backward.
+  reAlertCheck = probeCheck // { reAlertAfter = "10s"; };
+  reAlertCheckScript = mkRunner "realert-check" reAlertCheck;
+  reAlertRecoverCheck = recoverCheck // { reAlertAfter = "10s"; };
+  reAlertRecoverCheckScript = mkRunner "realert-recover-check" reAlertRecoverCheck;
+
   # A probe that ignores its first signal entirely -- `trap "" TERM` sets TERM to SIG_IGN at
   # the process level, which (unlike a caught handler) SURVIVES `exec`, so the `sleep` that
   # replaces this shell inherits the ignore too. This is not an exotic uninterruptible-kernel-
@@ -295,6 +302,62 @@ pkgs.runCommand "nixwatch-behavior-proof"
     [ "$rSt2" = "UP" ] || fail "recover-check: state must flip to UP once recoverAfter has elapsed"
 
     echo "recoverAfter: symmetric recovery hysteresis PASSED"
+
+    # ── reAlertAfter (plain probe): a DOWN that stays down repeats, a recovery clears the pacing ──
+    : > "$NIXWATCH_TEST_LOG"
+    rm -f "$PWD/state/realert-check" "$PWD/state/.alerted-realert-check"
+    export NIXWATCH_TEST_PROBE_OK=1
+    ${reAlertCheckScript}
+    read -r _ raLast < "$PWD/state/realert-check"
+    echo "UP $(( raLast - 10 ))" > "$PWD/state/realert-check"
+    ${reAlertCheckScript}
+    [ "$(count)" -eq 1 ] || fail "realert-check: crossing its deadline must alert once (got $(count))"
+    lastline | grep -q '^DOWN:' || fail "realert-check: expected DOWN first, got: $(lastline)"
+    ${reAlertCheckScript}
+    [ "$(count)" -eq 1 ] || fail "realert-check: a tick right after the DOWN must not repeat (got $(count))"
+    echo $(( $(date +%s) - 11 )) > "$PWD/state/.alerted-realert-check"
+    ${reAlertCheckScript}
+    [ "$(count)" -eq 2 ] || fail "realert-check: after reAlertAfter the still-down check must alert again (got $(count))"
+    lastline | grep -q '^STILL DOWN:' || fail "realert-check: expected STILL DOWN, got: $(lastline)"
+    ${reAlertCheckScript}
+    [ "$(count)" -eq 2 ] || fail "realert-check: the repeat must be paced, not sent on every tick (got $(count))"
+    rm -f "$PWD/state/.alerted-realert-check"     # state from before the option: a missing marker reminds once
+    ${reAlertCheckScript}
+    [ "$(count)" -eq 3 ] || fail "realert-check: a DOWN without a marker must remind once (got $(count))"
+    export NIXWATCH_TEST_PROBE_OK=0
+    ${reAlertCheckScript}
+    
+    lastline | grep -q '^RECOVERED:' || fail "realert-check: expected RECOVERED, got: $(lastline)"
+    [ ! -e "$PWD/state/.alerted-realert-check" ] || fail "realert-check: the re-alert marker must be cleared on recovery"
+    echo "reAlertAfter (plain probe): PASSED"
+
+    # ── reAlertAfter (with recoverAfter): a DOWN that stays down repeats, a recovery clears the pacing ──
+    : > "$NIXWATCH_TEST_LOG"
+    rm -f "$PWD/state/realert-recover-check" "$PWD/state/.alerted-realert-recover-check"
+    export NIXWATCH_TEST_PROBE_OK=1
+    ${reAlertRecoverCheckScript}
+    read -r _ raLast < "$PWD/state/realert-recover-check"
+    echo "UP $(( raLast - 10 ))" > "$PWD/state/realert-recover-check"
+    ${reAlertRecoverCheckScript}
+    [ "$(count)" -eq 1 ] || fail "realert-recover-check: crossing its deadline must alert once (got $(count))"
+    lastline | grep -q '^DOWN:' || fail "realert-recover-check: expected DOWN first, got: $(lastline)"
+    ${reAlertRecoverCheckScript}
+    [ "$(count)" -eq 1 ] || fail "realert-recover-check: a tick right after the DOWN must not repeat (got $(count))"
+    echo $(( $(date +%s) - 11 )) > "$PWD/state/.alerted-realert-recover-check"
+    ${reAlertRecoverCheckScript}
+    [ "$(count)" -eq 2 ] || fail "realert-recover-check: after reAlertAfter the still-down check must alert again (got $(count))"
+    lastline | grep -q '^STILL DOWN:' || fail "realert-recover-check: expected STILL DOWN, got: $(lastline)"
+    ${reAlertRecoverCheckScript}
+    [ "$(count)" -eq 2 ] || fail "realert-recover-check: the repeat must be paced, not sent on every tick (got $(count))"
+    rm -f "$PWD/state/.alerted-realert-recover-check"     # state from before the option: a missing marker reminds once
+    ${reAlertRecoverCheckScript}
+    [ "$(count)" -eq 3 ] || fail "realert-recover-check: a DOWN without a marker must remind once (got $(count))"
+    export NIXWATCH_TEST_PROBE_OK=0
+    ${reAlertRecoverCheckScript}
+    read -r _ _ raSince < "$PWD/state/realert-recover-check"; echo "DOWN $raLast $(( raSince - 15 ))" > "$PWD/state/realert-recover-check"; ${reAlertRecoverCheckScript}
+    lastline | grep -q '^RECOVERED:' || fail "realert-recover-check: expected RECOVERED, got: $(lastline)"
+    [ ! -e "$PWD/state/.alerted-realert-recover-check" ] || fail "realert-recover-check: the re-alert marker must be cleared on recovery"
+    echo "reAlertAfter (with recoverAfter): PASSED"
 
     # ── recoverAfter: a FAILURE mid-streak resets the partial recovery, never carries over ──
     : > "$NIXWATCH_TEST_LOG"

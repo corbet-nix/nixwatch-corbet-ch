@@ -213,6 +213,45 @@ in
     };
   }) "expected kind = \"heartbeat\" with recoverAfter set to fail the build, but it succeeded")
 
+  # --- reAlertAfter: malformed duration (per check and module-wide), heartbeat, and the defaults ---------
+  (check "checks/malformed-reAlertAfter-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = validCheck // {
+      reAlertAfter = "banana";
+    };
+  }) "expected an unparsable reAlertAfter to fail the build, but it succeeded")
+
+  (check "checks/malformed-module-wide-reAlertAfter-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.reAlertAfter = "banana";
+    nixwatch.checks.example = validCheck;
+  }) "expected an unparsable nixwatch.reAlertAfter to fail the build, but it succeeded")
+
+  (check "checks/heartbeat-kind-with-reAlertAfter-set-fails-the-build" (buildFails {
+    nixwatch.enable = true;
+    nixwatch.checks.example = builtins.removeAttrs validCheck [ "probe" ] // {
+      kind = "heartbeat";
+      reAlertAfter = "1h";
+    };
+  }) "expected kind = \"heartbeat\" with reAlertAfter set to fail the build, but it succeeded")
+
+  (check "checks/reAlertAfter-defaults-and-off-switch-build-fine"
+    (
+      !(buildFails {
+        nixwatch.enable = true;
+        nixwatch.reAlertAfter = null;
+        nixwatch.checks.example = validCheck // {
+          reAlertAfter = "30m";
+        };
+      })
+      && !(buildFails {
+        nixwatch.enable = true;
+        nixwatch.checks.example = validCheck;
+      })
+    )
+    "the default (6h), a per-check value and the module-wide off switch should never fail the build on their own"
+  )
+
   # --- kind = "heartbeat" must not also set probe -------------------------------------------
   (check "checks/heartbeat-kind-with-probe-set-fails-the-build" (buildFails {
     nixwatch.enable = true;

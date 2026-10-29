@@ -800,3 +800,10 @@ family). Use any of them together or standalone.
 ## Licence
 
 Outbound licence is `MIT OR Apache-2.0`. See `LICENSE-MIT` and `LICENSE-APACHE`; every source file carries `SPDX-License-Identifier: MIT OR Apache-2.0`.
+
+## A check that stays down repeats its alert
+
+A probe alerts DOWN once at the transition. If nobody acts, it used to stay silent for as long as it stayed down (one check sat red for eight days). Now a
+check that is still DOWN sends `STILL DOWN` on the same channel at the same priority every `nixwatch.reAlertAfter` (default `6h`; `null` turns it off;
+`nixwatch.checks.<name>.reAlertAfter` overrides it per check; not applicable to a heartbeat). The pacing marker is `<stateDir>/.alerted-<name>`; a DOWN with no marker
+(state from before this existed) reminds once on its first tick after the upgrade, which also surfaces every old DOWN. A recovery removes the marker.

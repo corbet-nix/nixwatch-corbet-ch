@@ -176,6 +176,18 @@ let
           '';
         };
 
+        reAlertAfter = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = ''
+            How often a check that STAYS down repeats its alert ("STILL DOWN", same channel, same
+            priority), as a duration in the same grammar as `interval`. `null` (the default) takes
+            the module-wide `nixwatch.reAlertAfter`. A check that went DOWN once and was never fixed
+            used to be silent for days after its single DOWN; the repeat is the escalation path.
+            Not applicable to a heartbeat (it has no DOWN state).
+          '';
+        };
+
         recoverAfter = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
@@ -305,6 +317,17 @@ in
       '';
     };
 
+    reAlertAfter = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "6h";
+      description = ''
+        Module-wide default for `checks.<name>.reAlertAfter`: how often a check that stays DOWN
+        repeats its alert. `null` turns the repeat off for every check that does not set its own.
+        A state file from before this option existed has no "last alerted" marker, so the first
+        tick after an upgrade reminds once about every check that is DOWN at that moment.
+      '';
+    };
+
     checks = lib.mkOption {
       type = lib.types.attrsOf checkType;
       default = { };
@@ -326,6 +349,8 @@ in
         timeoutSeconds = durationLib.toSeconds check.timeout;
         recoverAfterSeconds =
           if check.recoverAfter != null then durationLib.toSeconds check.recoverAfter else null;
+        reAlertAfterSeconds =
+          if check.reAlertAfter != null then durationLib.toSeconds check.reAlertAfter else null;
       in
       [
         {
@@ -386,6 +411,20 @@ in
           '';
         }
         {
+          assertion = check.reAlertAfter == null || reAlertAfterSeconds != null;
+          message = ''
+            nixwatch.checks.${name}.reAlertAfter = "${toString check.reAlertAfter}" does not
+            parse as a duration (same grammar as .interval -- see that option's own error).
+          '';
+        }
+        {
+          assertion = check.kind != "heartbeat" || check.reAlertAfter == null;
+          message = ''
+            nixwatch.checks.${name} has kind = "heartbeat" but also sets reAlertAfter -- a
+            heartbeat has no DOWN state to repeat.
+          '';
+        }
+        {
           assertion = check.kind != "heartbeat" || check.recoverAfter == null;
           message = ''
             nixwatch.checks.${name} has kind = "heartbeat" but also sets recoverAfter -- a
@@ -426,7 +465,15 @@ in
           '';
         }
       ]
-    ) (lib.attrNames cfg.checks);
+    ) (lib.attrNames cfg.checks)
+    ++ [
+      {
+        assertion = cfg.reAlertAfter == null || durationLib.toSeconds cfg.reAlertAfter != null;
+        message = ''
+          nixwatch.reAlertAfter = "${toString cfg.reAlertAfter}" does not parse as a duration (same grammar as nixwatch.checks.<name>.interval).
+        '';
+      }
+    ];
 
     systemd.tmpfiles.rules = [
       "d ${cfg.stateDir} 0700 root root - -"
@@ -441,7 +488,11 @@ in
         serviceConfig = {
           Type = "oneshot";
           ExecStart = runnerLib.mkCheckRunner {
-            inherit name check;
+            inherit name;
+            # the module-wide default fills a check that does not set its own repeat interval (a heartbeat never repeats)
+            check = check // {
+              reAlertAfter = if check.kind == "heartbeat" then null else if check.reAlertAfter != null then check.reAlertAfter else cfg.reAlertAfter;
+            };
             stateDir = cfg.stateDir;
             nixpushCmd = nixpushCmd;
           };

@@ -65,6 +65,9 @@ in
       deadlineSeconds = durationLib.toSeconds check.deadline;
       recoverAfterSeconds =
         if check.recoverAfter != null then durationLib.toSeconds check.recoverAfter else null;
+      # 0 = never re-alert (a check set that predates the option, e.g. a test attrset, simply lacks it).
+      reAlertSeconds =
+        if (check.reAlertAfter or null) != null then durationLib.toSeconds check.reAlertAfter else 0;
 
       # `-k <grace>`, not plain `timeout <timeout>`: coreutils' `timeout` sends its signal
       # (TERM) once at the deadline and then WAITS for the child to actually exit -- if the
@@ -96,6 +99,7 @@ in
       STATE_DIR="${stateDir}"
       mkdir -p "$STATE_DIR"
       SF="$STATE_DIR/${name}"
+      AF="$STATE_DIR/.alerted-${name}"   # epoch of the last DOWN / STILL DOWN alert (re-alert pacing)
       now=$(date +%s)
 
       send() { # $1 = event word (DOWN/RECOVERED/ALIVE), $2 = human-readable detail
@@ -105,6 +109,19 @@ in
           --tag nixwatch --tag ${check.severity} \
           "$1: $2" \
           || echo "nixwatch-check-${name}: WARN nixpush send failed (channel ${check.channel})" >&2
+      }
+
+      # A check that STAYS down is not silent forever: every reAlertAfter it sends "STILL DOWN" on the same channel at the same
+      # priority (a DOWN that nobody acted on for days, 2026-10-21 .. 29, was the reason for this). A missing marker (state from before
+      # this existed) counts as "never alerted", so the first tick after an upgrade reminds once about every old DOWN.
+      realert() { # $1 = lastgood epoch
+        [ ${toString reAlertSeconds} -gt 0 ] || return 0
+        la=0; [ -f "$AF" ] && read -r la < "$AF" 2>/dev/null
+        case "''${la:-}" in ""|*[!0-9]*) la=0;; esac
+        if [ $(( now - la )) -ge ${toString reAlertSeconds} ]; then
+          echo "$now" > "$AF"
+          send "STILL DOWN" "unhealthy for roughly $(( now - $1 ))s (re-alert every ${toString reAlertSeconds}s while down)"
+        fi
       }
 
       ${lib.optionalString (check.gatedBy != null) ''
@@ -152,6 +169,7 @@ in
               echo "UP $now" > "$SF"
               if [ "$st" = DOWN ]; then
                 down_for=$(( now - lastgood ))
+                rm -f "$AF"
                 send "RECOVERED" "back up (was down roughly ''${down_for}s)"
               fi
             else
@@ -159,13 +177,15 @@ in
                 age=$(( now - lastgood ))
                 if [ "$age" -ge ${toString deadlineSeconds} ]; then
                   echo "DOWN $lastgood" > "$SF"
+                  echo "$now" > "$AF"
                   send "DOWN" "unhealthy for roughly ''${age}s (deadline ${toString deadlineSeconds}s)"
                 else
                   echo "UP $lastgood" > "$SF"
                   echo "nixwatch-check-${name}: fail, ''${age}s/${toString deadlineSeconds}s of deadline elapsed -- not yet alerting"
                 fi
               else
-                echo "DOWN $lastgood" > "$SF"   # still down; no repeat alert
+                echo "DOWN $lastgood" > "$SF"   # still down
+                realert "$lastgood"
               fi
             fi
           ''
@@ -196,6 +216,7 @@ in
                   if [ "$recovered_for" -ge ${toString recoverAfterSeconds} ]; then
                     echo "UP $now" > "$SF"
                     down_for=$(( now - lastgood ))
+                    rm -f "$AF"
                     send "RECOVERED" "back up (was down roughly ''${down_for}s, succeeded continuously for roughly ''${recovered_for}s)"
                   else
                     echo "DOWN $lastgood $recovering_since" > "$SF"
@@ -208,10 +229,12 @@ in
             else
               if [ "$st" = DOWN ]; then
                 echo "DOWN $lastgood" > "$SF"   # still down; any partial recovery streak resets
+                realert "$lastgood"
               else
                 age=$(( now - lastgood ))
                 if [ "$age" -ge ${toString deadlineSeconds} ]; then
                   echo "DOWN $lastgood" > "$SF"
+                  echo "$now" > "$AF"
                   send "DOWN" "unhealthy for roughly ''${age}s (deadline ${toString deadlineSeconds}s)"
                 else
                   echo "UP $lastgood" > "$SF"
