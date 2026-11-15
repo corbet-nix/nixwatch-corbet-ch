@@ -59,6 +59,26 @@ in
       '';
     };
 
+    relayUser = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "screen";
+      description = ''
+        With a `ws://` or `wss://` `gatusUrl` (the observability relay's MQTT broker), the login
+        that may read its internal tree. `null` reads the anonymous public tree's absence as no data.
+      '';
+    };
+
+    relayPasswordFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/run/user/1000/secrets/o11y-screen";
+      description = ''
+        File whose first line is the relay login's password. A path, never the password
+        itself: the value must not reach the Nix store.
+      '';
+    };
+
     socketPath = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -91,13 +111,15 @@ in
     home.packages = [ cfg.package ];
 
     # The value channel this service's own ExecStart cannot carry inline. Keys match the binary's
-    # own FileConfig: gatus_url, socket_path, host_feed.
+    # own FileConfig: gatus_url, socket_path, host_feed, relay_user, relay_password_file.
     xdg.configFile."cksk/config.json".text = builtins.toJSON (
       {
         gatus_url = cfg.gatusUrl;
       }
       // lib.optionalAttrs (cfg.socketPath != null) { socket_path = cfg.socketPath; }
       // lib.optionalAttrs (cfg.hostFeedPath != null) { host_feed = cfg.hostFeedPath; }
+      // lib.optionalAttrs (cfg.relayUser != null) { relay_user = cfg.relayUser; }
+      // lib.optionalAttrs (cfg.relayPasswordFile != null) { relay_password_file = cfg.relayPasswordFile; }
     );
 
     systemd.user.services.cksk-watch = {
