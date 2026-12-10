@@ -70,7 +70,7 @@ genuinely flaky dependency.
 restarting on a tight loop) for an hour, count DOWN/RECOVERED pairs, and compare against what
 the old failThreshold-style hysteresis would have produced on the same trace.
 
-**Status:** RESOLVED 2026-07-30, in the "make it available, don't force it" direction rather
+**Status:** RESOLVED, in the "make it available, don't force it" direction rather
 than "prove the simplification safe": a real deployment migrating onto this module (the
 private implementation this repo generalizes from) turned out to depend on its own
 symmetric recovery hysteresis in production, with a real page-vs-noise split riding on it --

@@ -224,7 +224,7 @@ in
           pkgs.gnused
         ]
       }:$PATH
-      # `date -d` parses a weekday-prefixed systemd timestamp ("Thu 2026-08-06 09:00:00 UTC")
+      # `date -d` parses a weekday-prefixed systemd timestamp ("Thu 2000-01-06 09:00:00 UTC")
       # -- locale-independent parsing needs the C locale explicitly, the same reason
       # nixboot-verify forces `LC_ALL=C` on its own `bootctl status` call rather than trusting
       # whatever locale the unit happens to inherit.

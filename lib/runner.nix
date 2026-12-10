@@ -112,7 +112,7 @@ in
       }
 
       # A check that STAYS down is not silent forever: every reAlertAfter it sends "STILL DOWN" on the same channel at the same
-      # priority (a DOWN that nobody acted on for days, 2026-10-21 .. 29, was the reason for this). A missing marker (state from before
+      # priority (a DOWN that nobody acted on for days was the reason for this). A missing marker (state from before
       # this existed) counts as "never alerted", so the first tick after an upgrade reminds once about every old DOWN.
       realert() { # $1 = lastgood epoch
         [ ${toString reAlertSeconds} -gt 0 ] || return 0

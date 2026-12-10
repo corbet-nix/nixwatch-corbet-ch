@@ -25,11 +25,11 @@
 #
 # MECHANISM PUBLIC, VALUES PRIVATE. This module is the mechanism: it knows HOW to render the
 # config and HOW to wire the service. The real value -- which statuses API this host watches --
-# is a host's own business and lives in the private infra tree, not here. Everything in this file
+# is a host's own business and lives in the deployment's own private configuration, not here. Everything in this file
 # is either a neutral default or an example (`https://status.example.com/...`); nothing names a
 # real host or URL.
 #
-# Filename note (docs/module-layout.md in infra): this file fills `nixwatch.kiosk` and is
+# Filename note: this file fills `nixwatch.kiosk` and is
 # named for the cksk watch feed it deploys, mirroring how a host's own `nixlock.nix` is
 # named for the flake it consumes. The option namespace is unchanged.
 { lib, config, ... }:
