@@ -1,0 +1,27 @@
+# ocb manifest of the agent: exactly the components its Collector configs use, nothing for a component no config names. Every module is pinned to the same
+# release as the ocb binary of nixpkgs (opentelemetry-collector-builder). A change here bumps the suffix of version.nix (the image tag).
+dist:
+  name: otelcol-corbet
+  description: fleet agent (Prometheus scrape, OTLP, journal and log files in, OTLP/HTTP out)
+  output_path: ./build
+  version: 0.155.0
+receivers:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver v0.155.0
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v0.155.0
+  # logs: the host's journal (the receiver runs `journalctl`, which the runner must provide) and the pod log files
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/journaldreceiver v0.155.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver v0.155.0
+processors:
+  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.155.0
+  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.155.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourceprocessor v0.155.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/metricstransformprocessor v0.155.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.155.0
+exporters:
+  - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.155.0
+connectors:
+  # failover: a pipeline exports to the failover connector, which sends to its first exporter and to the next one when that exporter fails
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/connector/failoverconnector v0.155.0
+extensions:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.155.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.155.0

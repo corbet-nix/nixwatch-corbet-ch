@@ -75,12 +75,19 @@
       lib.observability = import ./lib/observability.nix { };
 
       # The home-manager plane: runs the cksk watch feed (built and released from its
-      # own product repository, corbet-labs/cksk -- this repo builds no binary anymore)
+      # own product repository, corbet-labs/cksk -- this repo does not build cksk)
       # as an ordinary graphical-session service that streams to whatever display server
       # (nixlock today, clck tomorrow) runs in the same session -- NOT a lock command;
       # the locker only ever receives frames. See home/watch.nix's own header.
       homeManagerModules.watch = ./home/watch.nix;
       homeManagerModules.default = self.homeManagerModules.watch;
+
+      # The agent build: a minimal OpenTelemetry Collector (ocb) for hosts and node images. Its recipe
+      # takes nothing but nixpkgs, so a caller can also build it with its own package set from
+      # "${nixwatch}/pkgs/otelcol-agent" (and read the image tag from its version.nix).
+      packages = forAllSystems (system: {
+        otelcol-agent = (pkgsFor system).callPackage ./pkgs/otelcol-agent { };
+      });
 
       # The pure duration parser, exposed standalone -- the same "expose the builder function
       # for anyone who wants it without the module system" reasoning nixstorage uses for its

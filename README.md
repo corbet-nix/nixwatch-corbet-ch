@@ -4,7 +4,7 @@
 in-cluster observability data that explains a verdict afterwards. It is one of the `nix*`
 repositories that each own one concern of a NixOS fleet.
 
-The repository exposes three module classes and two libraries:
+The repository exposes three module classes, two libraries and one package:
 
 | Output | Plane | What it is |
 |---|---|---|
@@ -13,6 +13,7 @@ The repository exposes three module classes and two libraries:
 | `homeManagerModules.watch` / `.default` | home-manager | Runs the cksk watch feed as a graphical-session service and renders its per-host config. |
 | `lib.parseDurationSeconds` | pure | `lib/duration.nix`'s duration parser as a standalone function. |
 | `lib.observability` | pure | The cluster catalogue in `lib/observability.nix`. |
+| `packages.<system>.otelcol-agent` | package | A minimal OpenTelemetry Collector built with ocb from `pkgs/otelcol-agent/builder-config.yaml` (binary `otelcol-corbet`); `version.nix` holds the image tag. |
 
 Delivery is not part of this repository. Every alert and heartbeat shells out to the `nixpush`
 CLI (`nixpush send --channel <name> ...`); nixwatch holds no provider logic and no credentials.
@@ -483,7 +484,7 @@ manual `heavy` job runs `all-systems`. Both invoke `bash .ci/run-cached.sh`.
 
 | Path | Contents |
 |---|---|
-| `flake.nix` | `nixosModules`, `nixidyModules`, `homeManagerModules`, `lib.parseDurationSeconds`, `lib.observability`, `checks`, `formatter`. |
+| `flake.nix` | `nixosModules`, `nixidyModules`, `homeManagerModules`, `lib.parseDurationSeconds`, `lib.observability`, `packages`, `checks`, `formatter`. |
 | `modules/default.nix` | `nixwatch.*` check schema, assertions, systemd services and timers; imports `modules/liveness.nix`. |
 | `modules/liveness.nix` | `nixwatch.liveness.*` subject schema, assertions, survey service and timer. |
 | `modules/cluster.nix` | Configures nixk3s's consumer factory at `nixwatch.cluster.*`; adds path, cost, relationship, credential, and report adapters. |
@@ -491,6 +492,7 @@ manual `heavy` job runs `all-systems`. Both invoke `bash .ci/run-cached.sh`.
 | `lib/runner.nix` | `mkCheckRunner`, the generated per-check shell script. |
 | `lib/liveness.nix` | `mkLivenessReport`, the generated `nixwatch-is-it-live` script. |
 | `lib/observability.nix` | The cluster catalogue: paths, delivery, ports, state, credentials, retention delivery. |
+| `pkgs/otelcol-agent/` | The agent build: `default.nix` (fixed-output vendor step, then an offline Go build), `builder-config.yaml` (the ocb manifest), `version.nix` (the image tag). |
 | `home/watch.nix` | `nixwatch.kiosk.*` home-manager module for the cksk watch feed. |
 | `examples/host/configuration.nix` | Composed host used by `modules-evaluate`. |
 | `examples/cluster/values.nix` | Cluster declaration rendered and asserted by the cluster checks. |
