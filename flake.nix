@@ -82,9 +82,9 @@
       homeManagerModules.watch = ./home/watch.nix;
       homeManagerModules.default = self.homeManagerModules.watch;
 
-      # The agent build: a minimal OpenTelemetry Collector (ocb) for hosts and node images. Its recipe
-      # takes nothing but nixpkgs, so a caller can also build it with its own package set from
-      # "${nixwatch}/pkgs/otelcol-agent" (and read the image tag from its version.nix).
+      # The agent: the released minimal OpenTelemetry Collector (the cotl release, fetched by version and
+      # checksum) for hosts and node images. Its recipe takes nothing but nixpkgs, so a caller can also use it
+      # with its own package set from "${nixwatch}/pkgs/otelcol-agent" (and read the image tag from its version.nix).
       packages = forAllSystems (system: {
         otelcol-agent = (pkgsFor system).callPackage ./pkgs/otelcol-agent { };
       });
