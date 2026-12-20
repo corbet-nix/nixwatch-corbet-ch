@@ -97,6 +97,9 @@
       # Container image builder for otelcol-agent, callable with any nixpkgs and otelcol derivation.
       lib.otelcolImage = import ./lib/otelcol-image.nix;
 
+      # Pure outside-probe generator (probesOf, render -> toml + alert rules).
+      lib.watchOutside = import ./lib/watch-outside.nix { inherit lib; };
+
       checks = forAllSystems (
         system:
         import ./checks {

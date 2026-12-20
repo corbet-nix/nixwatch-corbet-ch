@@ -7,8 +7,8 @@
 #   evaluates a real configuration through NixOS's own eval-config.nix and asks whether
 #   forcing `system.build.toplevel` fails. Nothing here runs a generated script.
 #
-#   PURE FUNCTION tests (checks/duration.nix, folded into the same `eval-tests`): no NixOS
-#   eval anywhere -- `lib/duration.nix`'s `toSeconds` is a plain function, tested as one.
+#   PURE FUNCTION tests (checks/duration.nix, checks/watch-outside.nix, folded into the same
+#   `eval-tests`): no NixOS eval anywhere -- plain functions tested directly.
 #
 #   checks/liveness-assertions.nix (also folded into `eval-tests`): the same eval-time
 #   assertion shape as checks/assertions.nix, for `modules/liveness.nix`'s own option surface
@@ -52,6 +52,7 @@
 let
   durationResults = import ./duration.nix { inherit lib; };
   otelcolAgentResults = import ./otelcol-agent.nix { inherit pkgs lib; };
+  watchOutsideResults = import ./watch-outside.nix { inherit lib; };
   assertionResults = import ./assertions.nix {
     inherit
       pkgs
@@ -71,7 +72,12 @@ let
       ;
   };
 
-  results = durationResults ++ otelcolAgentResults ++ assertionResults ++ livenessAssertionResults;
+  results =
+    durationResults
+    ++ otelcolAgentResults
+    ++ watchOutsideResults
+    ++ assertionResults
+    ++ livenessAssertionResults;
 
   failed = builtins.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
