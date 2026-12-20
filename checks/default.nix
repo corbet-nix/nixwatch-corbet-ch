@@ -53,6 +53,7 @@ let
   durationResults = import ./duration.nix { inherit lib; };
   otelcolAgentResults = import ./otelcol-agent.nix { inherit pkgs lib; };
   watchOutsideResults = import ./watch-outside.nix { inherit lib; };
+  backupProofsRulesResults = import ./backup-proofs-rules.nix { inherit lib; };
   assertionResults = import ./assertions.nix {
     inherit
       pkgs
@@ -76,6 +77,7 @@ let
     durationResults
     ++ otelcolAgentResults
     ++ watchOutsideResults
+    ++ backupProofsRulesResults
     ++ assertionResults
     ++ livenessAssertionResults;
 

@@ -100,6 +100,9 @@
       # Pure outside-probe generator (probesOf, render -> toml + alert rules).
       lib.watchOutside = import ./lib/watch-outside.nix { inherit lib; };
 
+      # Pure alert-rule generator for backup arrival proofs.
+      lib.backupProofsRules = import ./lib/backup-proofs-rules.nix { inherit lib; };
+
       checks = forAllSystems (
         system:
         import ./checks {
