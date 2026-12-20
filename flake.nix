@@ -103,6 +103,9 @@
       # Pure alert-rule generator for backup arrival proofs.
       lib.backupProofsRules = import ./lib/backup-proofs-rules.nix { inherit lib; };
 
+      # Pure credential-expiry notification rule renderer (`toEpoch` and `rulesFor`).
+      lib.certExpiryNotify = import ./lib/cert-expiry-notify.nix { inherit lib; };
+
       checks = forAllSystems (
         system:
         import ./checks {

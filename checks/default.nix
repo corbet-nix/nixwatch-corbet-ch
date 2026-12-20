@@ -54,6 +54,7 @@ let
   otelcolAgentResults = import ./otelcol-agent.nix { inherit pkgs lib; };
   watchOutsideResults = import ./watch-outside.nix { inherit lib; };
   backupProofsRulesResults = import ./backup-proofs-rules.nix { inherit lib; };
+  certExpiryNotifyResults = import ./cert-expiry-notify.nix { inherit lib; };
   assertionResults = import ./assertions.nix {
     inherit
       pkgs
@@ -78,6 +79,7 @@ let
     ++ otelcolAgentResults
     ++ watchOutsideResults
     ++ backupProofsRulesResults
+    ++ certExpiryNotifyResults
     ++ assertionResults
     ++ livenessAssertionResults;
 
