@@ -4,12 +4,16 @@
 # SHA256SUMS line for the asset, as SRI (`nix hash convert --hash-algo sha256 --to sri <hex>`). The image tag of version.nix is separate: bump its suffix whenever
 # the component set changes (a node that imports a new image under an old tag keeps running the old binary).
 # Callers may build it with their own package set: `pkgs.callPackage "${nixwatch}/pkgs/otelcol-agent" { }`.
-{ lib, stdenvNoCC, fetchurl }:
+{
+  lib,
+  stdenvNoCC,
+  fetchurl,
+}:
 stdenvNoCC.mkDerivation rec {
   pname = "otelcol-corbet";
   version = "0.1.0";
   src = fetchurl {
-    url = "https://git.corbet.ch/corbet-infra/cotl/releases/download/v${version}/otelcol-corbet-v${version}-x86_64-unknown-linux-musl";
+    url = "https://git.corbet.ch/corbet-telemetry/cotl/releases/download/v${version}/otelcol-corbet-v${version}-x86_64-unknown-linux-musl";
     hash = "sha256-cxd/9NwVJm2MCcKoGnA/+lzAL9IcjkgsjAeKUk5ScPk=";
   };
   dontUnpack = true;

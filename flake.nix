@@ -94,6 +94,9 @@
       # own `lib.buildLayoutImage`/`lib.partitionRoles`.
       lib.parseDurationSeconds = (import ./lib/duration.nix { inherit lib; }).toSeconds;
 
+      # Container image builder for otelcol-agent, callable with any nixpkgs and otelcol derivation.
+      lib.otelcolImage = import ./lib/otelcol-image.nix;
+
       checks = forAllSystems (
         system:
         import ./checks {

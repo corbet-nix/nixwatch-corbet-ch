@@ -51,6 +51,7 @@
 
 let
   durationResults = import ./duration.nix { inherit lib; };
+  otelcolAgentResults = import ./otelcol-agent.nix { inherit pkgs lib; };
   assertionResults = import ./assertions.nix {
     inherit
       pkgs
@@ -70,7 +71,7 @@ let
       ;
   };
 
-  results = durationResults ++ assertionResults ++ livenessAssertionResults;
+  results = durationResults ++ otelcolAgentResults ++ assertionResults ++ livenessAssertionResults;
 
   failed = builtins.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
