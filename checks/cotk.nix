@@ -10,6 +10,9 @@
 #   4. Negative assertions: missing package, missing inventory file, invalid
 #      interval, and invalid textfile name each fail forcing
 #      `system.build.toplevel.drvPath`.
+#   5. No `StateDirectory` (it clashes with `DynamicUser` on a directory that
+#      other modules already create), and a Nix path literal as
+#      `inventoryFile` keeps its store context in `ExecStart`/`ReadOnlyPaths`.
 {
   pkgs,
   lib,
@@ -85,6 +88,20 @@ let
   customUnit = customCfg.systemd.services.cotk-check;
   customTimer = customCfg.systemd.timers.cotk-check;
   customExec = stripCtx customUnit.serviceConfig.ExecStart;
+
+  # 5. A Nix path literal as inventoryFile must keep its store context:
+  # `"${cfg.inventoryFile}"` copies the file to the store and carries the
+  # context, `(toString cfg.inventoryFile)` silently drops both.
+  pathLiteralModule = {
+    nixwatch.cotk = {
+      enable = true;
+      package = dummyPackage;
+      inventoryFile = ../flake.nix;
+    };
+  };
+  pathLiteralUnit = (evalCotk pathLiteralModule).systemd.services.cotk-check;
+  pathLiteralExec = pathLiteralUnit.serviceConfig.ExecStart;
+  pathLiteralReadOnly = pathLiteralUnit.serviceConfig.ReadOnlyPaths;
 in
 [
   # --- 1. Disabled by default ---------------------------------------------------
@@ -125,6 +142,13 @@ in
       && defaultUnit.serviceConfig.RestrictAddressFamilies == [ "none" ]
       && defaultUnit.serviceConfig.TimeoutStartSec == "1min"
       && defaultUnit.serviceConfig.MemoryMax == "64M"
+      && !(defaultUnit.serviceConfig ? StateDirectory)
+      && !(defaultUnit.serviceConfig ? StateDirectoryMode)
+      && !(defaultUnit.serviceConfig ? SupplementaryGroups)
+      && has "${dummyPackage}/bin/cotk" defaultUnit.serviceConfig.ExecStart
+      && has "${dummyInventory}" defaultUnit.serviceConfig.ExecStart
+      && defaultUnit.serviceConfig.ReadOnlyPaths == [ "${dummyInventory}" ]
+      && defaultUnit.serviceConfig.ReadWritePaths == [ "/var/lib/node-exporter-textfile" ]
       && defaultTimer.wantedBy == [ "timers.target" ]
       && defaultTimer.timerConfig.OnActiveSec == "15m"
       && defaultTimer.timerConfig.OnUnitActiveSec == "15m"
@@ -194,4 +218,33 @@ in
       };
     }
   ) "enable = true with textfileName = no-suffix.txt must fail forcing system.build.toplevel.drvPath")
+
+  (check "cotk/zero-interval-fails" (buildFails {
+    nixwatch.cotk = {
+      enable = true;
+      package = dummyPackage;
+      inventoryFile = dummyInventory;
+      interval = "0s";
+    };
+  }) "enable = true with interval = 0s must fail forcing system.build.toplevel.drvPath")
+
+  (check "cotk/bare-dot-prom-textfile-name-fails" (buildFails {
+    nixwatch.cotk = {
+      enable = true;
+      package = dummyPackage;
+      inventoryFile = dummyInventory;
+      textfileName = ".prom";
+    };
+  }) "enable = true with textfileName = .prom must fail forcing system.build.toplevel.drvPath")
+
+  # --- 5. Path-literal inventory keeps store context ----------------------------
+  (check "cotk/path-literal-inventory-keeps-context"
+    (
+      builtins.hasContext pathLiteralExec
+      && builtins.hasContext (builtins.elemAt pathLiteralReadOnly 0)
+      && lib.pathExists (builtins.elemAt pathLiteralReadOnly 0)
+      && (builtins.elemAt pathLiteralReadOnly 0) == "${../flake.nix}"
+    )
+    "a Nix path literal inventoryFile must be copied to the Nix store (context preserved) in ExecStart and ReadOnlyPaths, not left as a bare source path"
+  )
 ]

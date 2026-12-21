@@ -16,16 +16,11 @@ let
   cfg = config.nixwatch.cotk;
   durationLib = import ../lib/duration.nix { inherit lib; };
   packagePath = lib.optionalString (cfg.package != null) "${cfg.package}";
-  inventoryPath = lib.optionalString (cfg.inventoryFile != null) (toString cfg.inventoryFile);
-
-  stateDirAttrs =
-    if lib.hasPrefix "/var/lib/" cfg.textfileDir then
-      {
-        StateDirectory = lib.removePrefix "/var/lib/" cfg.textfileDir;
-        StateDirectoryMode = "0755";
-      }
-    else
-      { };
+  # `"${cfg.inventoryFile}"`, not `(toString cfg.inventoryFile)`: the string
+  # interpolation copies a Nix path literal into the store and keeps its
+  # context, `toString` on a path drops both and leaves a bare source path
+  # that is absent from the deployed closure.
+  inventoryPath = lib.optionalString (cfg.inventoryFile != null) "${cfg.inventoryFile}";
 in
 {
   options.nixwatch.cotk = {
@@ -86,12 +81,13 @@ in
         message = "nixwatch.cotk.inventoryFile must be set when nixwatch.cotk.enable is true.";
       }
       {
-        assertion = durationLib.toSeconds cfg.interval != null;
-        message = "nixwatch.cotk.interval = \"${cfg.interval}\" does not parse as a duration (expected a bare integer of seconds, or a number suffixed with `s`, `m`, `h` or `d`, e.g. `5m`, `15m`, `1h`).";
+        assertion = durationLib.toSeconds cfg.interval != null && durationLib.toSeconds cfg.interval > 0;
+        message = "nixwatch.cotk.interval = \"${cfg.interval}\" does not parse as a positive duration (expected a bare integer of seconds, or a number suffixed with `s`, `m`, `h` or `d`, e.g. `5m`, `15m`, `1h`).";
       }
       {
         assertion =
           cfg.textfileName != ""
+          && cfg.textfileName != ".prom"
           && lib.hasSuffix ".prom" cfg.textfileName
           && !(lib.hasInfix "/" cfg.textfileName);
         message = "nixwatch.cotk.textfileName must be a non-empty file name ending in `.prom` and containing no `/`, got \"${cfg.textfileName}\".";
@@ -122,14 +118,19 @@ in
         NoNewPrivileges = true;
         RestrictAddressFamilies = [ "none" ];
         ReadOnlyPaths = [ inventoryPath ];
+        # Deliberately no `StateDirectory`: with `DynamicUser = true` systemd
+        # would symlink `/var/lib/<dir>` into the private state directory and
+        # fail with EEXIST whenever a real directory already exists there --
+        # which it does, created by `nixwatch.textfiles` and friends -- while a
+        # missing directory is skipped by `ConditionPathIsDirectory` anyway.
+        # `ReadWritePaths` alone grants write access to the existing directory.
         ReadWritePaths = [ cfg.textfileDir ];
         TimeoutStartSec = "1min";
         MemoryMax = "64M";
       }
       // lib.optionalAttrs (cfg.supplementaryGroups != [ ]) {
         SupplementaryGroups = cfg.supplementaryGroups;
-      }
-      // stateDirAttrs;
+      };
     };
 
     systemd.timers.cotk-check = {
