@@ -84,10 +84,10 @@ in
 
     systemd.services.nfs-latency = {
       description = "Log the last minute of NFS client latency";
-      # NixOS renders `environment` as Environment= lines; the same values
-      # are also listed in serviceConfig.Environment so the unit keeps
-      # them on system-manager, whose service submodule has no separate
-      # environment option.
+      # Thresholds go only through the service `environment` attrset:
+      # both NixOS and real system-manager render it as Environment=
+      # lines, and duplicating the values in serviceConfig.Environment
+      # would emit each variable twice and shadow caller overrides.
       environment =
         lib.optionalAttrs (cfg.slowMs != null) { SLOW_MS = toString cfg.slowMs; }
         // lib.optionalAttrs (cfg.minOps != null) { MIN_OPS = toString cfg.minOps; }
@@ -97,12 +97,6 @@ in
         RuntimeDirectory = "nfs-latency";
         RuntimeDirectoryPreserve = "yes";
         ExecStart = "${cfg.pythonPackage}/bin/python3 ${scriptPath}";
-      }
-      // lib.optionalAttrs (cfg.slowMs != null || cfg.minOps != null || cfg.stallMs != null) {
-        Environment =
-          lib.optional (cfg.slowMs != null) "SLOW_MS=${toString cfg.slowMs}"
-          ++ lib.optional (cfg.minOps != null) "MIN_OPS=${toString cfg.minOps}"
-          ++ lib.optional (cfg.stallMs != null) "STALL_MS=${toString cfg.stallMs}";
       };
     };
 

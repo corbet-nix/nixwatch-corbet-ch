@@ -7,9 +7,10 @@
 #      timers, no battery-log package, and no udev rules file.
 #   2. batteryLog enabled: the exact unit contract (ConditionACPower,
 #      wantedBy, ExecStart, LogsDirectory, no ProtectProc/PrivatePIDs),
-#      the exact udev start/stop rules, the battery-log command on
-#      environment.systemPackages, and custom udevRuleName/systemctlPath.
-#      Checked on a NixOS eval and on a minimal system-manager stub eval.
+#      the exact udev start/stop rules (via services.udev.packages on
+#      NixOS, via environment.etc on system-manager), the battery-log
+#      command on environment.systemPackages, and custom
+#      udevRuleName/systemctlPath. Checked on both evals.
 #   3. nfsLatency enabled: oneshot type, preserved runtime directory,
 #      timer schedule, default omission of the threshold environment,
 #      and custom thresholds populating it. Checked on both evals too.
@@ -163,9 +164,18 @@ let
   nfsCustomCfg = evalWith [ nfsLatencyModule ] nfsCustomModule;
   nfsCustomSmCfg = evalSystemManager nfsCustomModule;
 
-  batteryRules = batteryCfg.environment.etc."udev/rules.d/90-battery-log.rules".text;
-  batteryCustomRulesFile =
-    batteryCustomCfg.environment.etc."udev/rules.d/90-custom-battery-log.rules".text;
+  # On NixOS the rule lives in a services.udev.packages entry, not in
+  # environment.etc (NixOS owns etc."udev/rules.d" as a store source).
+  # Our entry is the writeTextDir package carrying the rule text; find it
+  # by the managed-by header and read its `text`/`destination` attrs.
+  findRulePkg =
+    pkgsList:
+    lib.findFirst (p: p ? text && has "nixwatch.batteryLog" p.text && p ? destination) null pkgsList;
+
+  batteryRulePkg = findRulePkg batteryCfg.services.udev.packages;
+  batteryRules = if batteryRulePkg != null then batteryRulePkg.text else "";
+  batteryCustomRulePkg = findRulePkg batteryCustomCfg.services.udev.packages;
+  batteryCustomRulesFile = if batteryCustomRulePkg != null then batteryCustomRulePkg.text else "";
 
   batteryUnitOk = svc: {
     inherit svc;
@@ -230,22 +240,32 @@ in
 
   (check "battery-and-nfs/battery-log-udev-rules"
     (
-      has ''ACTION=="change", SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="Mains", ENV{POWER_SUPPLY_ONLINE}=="0", RUN+="/usr/bin/systemctl --no-block start battery-log.service"'' batteryRules
-      && has ''ACTION=="change", SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="Mains", ENV{POWER_SUPPLY_ONLINE}=="1", RUN+="/usr/bin/systemctl --no-block stop battery-log.service"'' batteryRules
+      batteryRulePkg != null
+      && batteryRulePkg.destination == "/etc/udev/rules.d/90-battery-log.rules"
+      && !(batteryCfg.environment.etc ? "udev/rules.d/90-battery-log.rules")
+      && has ''ACTION=="change", SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="Mains", ENV{POWER_SUPPLY_ONLINE}=="0", RUN+="${batteryCfg.systemd.package}/bin/systemctl --no-block start battery-log.service"'' batteryRules
+      && has ''ACTION=="change", SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="Mains", ENV{POWER_SUPPLY_ONLINE}=="1", RUN+="${batteryCfg.systemd.package}/bin/systemctl --no-block stop battery-log.service"'' batteryRules
       && has "# Managed by nixwatch.batteryLog -- do not edit by hand." batteryRules
+      && batteryCfg.nixwatch.batteryLog.systemctlPath == "${batteryCfg.systemd.package}/bin/systemctl"
     )
-    "udev rules must start the unit when mains goes offline and stop it when mains returns, with --no-block"
+    "on NixOS the udev rule must come via services.udev.packages with the systemd systemctl path, never via environment.etc; it must start the unit when mains goes offline and stop it when mains returns, with --no-block"
   )
 
   (check "battery-and-nfs/battery-log-package-on-path" (lib.any (p: lib.getName p == "battery-log")
     batteryCfg.environment.systemPackages
   ) "the battery-log command must be in environment.systemPackages when enabled")
 
-  (check "battery-and-nfs/battery-log-custom-udev-and-systemctl" (
-    has ''RUN+="${pkgs.systemd}/bin/systemctl --no-block start battery-log.service"'' batteryCustomRulesFile
-    && has ''RUN+="${pkgs.systemd}/bin/systemctl --no-block stop battery-log.service"'' batteryCustomRulesFile
-    && !(batteryCustomCfg.environment.etc ? "udev/rules.d/90-battery-log.rules")
-  ) "custom udevRuleName and systemctlPath must reach the udev rules file and its RUN lines")
+  (check "battery-and-nfs/battery-log-custom-udev-and-systemctl"
+    (
+      batteryCustomRulePkg != null
+      && batteryCustomRulePkg.destination == "/etc/udev/rules.d/90-custom-battery-log.rules"
+      && has ''RUN+="${pkgs.systemd}/bin/systemctl --no-block start battery-log.service"'' batteryCustomRulesFile
+      && has ''RUN+="${pkgs.systemd}/bin/systemctl --no-block stop battery-log.service"'' batteryCustomRulesFile
+      && !(batteryCustomCfg.environment.etc ? "udev/rules.d/90-battery-log.rules")
+      && !(batteryCustomCfg.environment.etc ? "udev/rules.d/90-custom-battery-log.rules")
+    )
+    "custom udevRuleName and systemctlPath must reach the udev rule package and its RUN lines, with no environment.etc entry"
+  )
 
   (check "battery-and-nfs/battery-log-system-manager" (
     let
@@ -264,6 +284,7 @@ in
   # --- 3. nfsLatency enabled --------------------------------------------------
   (check "battery-and-nfs/nfs-latency-unit-and-timer" (
     !(buildFailsWith [ nfsLatencyModule ] nfsModule)
+    && !(buildFailsWith [ nfsLatencyModule ] nfsCustomModule)
     && (nfsUnitOk nfsCfg.systemd.services.nfs-latency).ok
     && nfsCfg.systemd.timers.nfs-latency.description == "Log NFS client latency every minute"
     && nfsCfg.systemd.timers.nfs-latency.wantedBy == [ "timers.target" ]
@@ -294,12 +315,7 @@ in
       svc.environment.SLOW_MS == "400"
       && svc.environment.MIN_OPS == "7"
       && svc.environment.STALL_MS == "2000"
-      &&
-        svc.serviceConfig.Environment == [
-          "SLOW_MS=400"
-          "MIN_OPS=7"
-          "STALL_MS=2000"
-        ]
+      && !(svc.serviceConfig ? Environment)
       &&
         tmr.timerConfig == {
           OnBootSec = "3min";
@@ -307,26 +323,28 @@ in
           AccuracySec = "10s";
         }
     )
-    "custom thresholds must populate SLOW_MS, MIN_OPS, and STALL_MS, and custom times must reach the timer"
+    "custom thresholds must populate SLOW_MS, MIN_OPS, and STALL_MS via the service environment only (no serviceConfig.Environment duplication), and custom times must reach the timer"
   )
 
-  (check "battery-and-nfs/nfs-latency-system-manager" (
-    let
-      svc = nfsSmCfg.systemd.services.nfs-latency;
-      custom = nfsCustomSmCfg.systemd.services.nfs-latency;
-      tmr = nfsCustomSmCfg.systemd.timers.nfs-latency;
-    in
-    (nfsUnitOk svc).ok
-    && !(svc.serviceConfig ? Environment)
-    &&
-      custom.serviceConfig.Environment == [
-        "SLOW_MS=400"
-        "MIN_OPS=7"
-        "STALL_MS=2000"
-      ]
-    && tmr.wantedBy == [ "timers.target" ]
-    && tmr.timerConfig.OnUnitActiveSec == "2min"
-  ) "system-manager eval must define the same nfs-latency unit, thresholds, and timer")
+  (check "battery-and-nfs/nfs-latency-system-manager"
+    (
+      let
+        svc = nfsSmCfg.systemd.services.nfs-latency;
+        custom = nfsCustomSmCfg.systemd.services.nfs-latency;
+        tmr = nfsCustomSmCfg.systemd.timers.nfs-latency;
+      in
+      (nfsUnitOk svc).ok
+      && !(svc.environment ? SLOW_MS)
+      && !(svc.serviceConfig ? Environment)
+      && custom.environment.SLOW_MS == "400"
+      && custom.environment.MIN_OPS == "7"
+      && custom.environment.STALL_MS == "2000"
+      && !(custom.serviceConfig ? Environment)
+      && tmr.wantedBy == [ "timers.target" ]
+      && tmr.timerConfig.OnUnitActiveSec == "2min"
+    )
+    "system-manager eval must define the same nfs-latency unit, thresholds via the service environment (no serviceConfig.Environment duplication), and timer"
+  )
 
   # --- 4. Negative assertions -------------------------------------------------
   (check "battery-and-nfs/battery-log-missing-script-fails" (buildFailsWith [ batteryLogModule ] {
