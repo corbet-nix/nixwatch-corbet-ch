@@ -45,6 +45,7 @@
   otelcolAgentModule,
   storeModule,
   boxModule,
+  s4QuotaModule,
   heartbeatShimModule,
   textfilesModule,
   cgroupCpuModule,
@@ -112,6 +113,16 @@ let
       boxModule
       ;
   };
+  s4QuotaResults = import ./s4-quota.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      storeModule
+      s4QuotaModule
+      ;
+  };
   heartbeatShimResults = import ./heartbeat-shim.nix {
     inherit
       pkgs
@@ -155,6 +166,7 @@ let
     ++ livenessAssertionResults
     ++ storeResults
     ++ boxResults
+    ++ s4QuotaResults
     ++ heartbeatShimResults
     ++ textfilesResults
     ++ d9MetricsResults;

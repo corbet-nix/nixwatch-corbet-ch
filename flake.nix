@@ -74,6 +74,10 @@
       # read-only query account), composed alongside the store module.
       nixosModules.box = ./modules/box.nix;
 
+      # Opt-in generic object-storage quota ledger and alert rules,
+      # composed alongside the store (and optionally the box).
+      nixosModules.s4Quota = ./modules/s4-quota.nix;
+
       # Opt-in loopback HTTP heartbeat shim writing Prometheus textfile metrics.
       nixosModules.heartbeatShim = ./modules/heartbeat-shim.nix;
 
@@ -150,6 +154,7 @@
           otelcolAgentModule = self.nixosModules.otelcolAgent;
           storeModule = self.nixosModules.store;
           boxModule = self.nixosModules.box;
+          s4QuotaModule = self.nixosModules.s4Quota;
           heartbeatShimModule = self.nixosModules.heartbeatShim;
           textfilesModule = self.nixosModules.textfiles;
           cgroupCpuModule = self.nixosModules.cgroupCpuMetrics;
