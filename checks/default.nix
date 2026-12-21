@@ -43,6 +43,7 @@
   system,
   nixwatchModule,
   otelcolAgentModule,
+  storeModule,
   nixidy,
   clusterModule,
   appsModule,
@@ -84,6 +85,16 @@ let
       nixwatchModule
       ;
   };
+  storeSet = import ./store.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      storeModule
+      ;
+  };
+  storeResults = storeSet.results;
 
   results =
     durationResults
@@ -94,7 +105,8 @@ let
     ++ fovealCollectionResults
     ++ otelcolAgentModuleResults
     ++ assertionResults
-    ++ livenessAssertionResults;
+    ++ livenessAssertionResults
+    ++ storeResults;
 
   failed = builtins.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
@@ -142,6 +154,7 @@ let
 in
 {
   inherit eval-tests modules-evaluate;
+  store-render = storeSet.render;
   behavior-proof = import ./behavior.nix { inherit pkgs lib system; };
   liveness-behavior-proof = import ./liveness-behavior.nix { inherit pkgs lib system; };
 }
