@@ -105,6 +105,12 @@ let
   # deployment can keep the historical names without hardcoding them here.
   recName = name: "${cfg.recordPrefix}:s4_${name}";
 
+  # The ledger's raw textfile metrics use an underscore prefix instead:
+  # a recording must never query its own colon recording name (it would
+  # evaluate empty), so every raw ledger read goes through this, never
+  # through `recName`.
+  rawName = name: "${cfg.ledgerMetricPrefix}_s4_${name}";
+
   shareBytesRules = lib.mapAttrsToList (share: s: {
     record = recName "share_bytes";
     expr = ''label_replace(vector(${toString (s.limitGiB * gibibyte)}), "share", "${share}", "", "")'';
@@ -127,7 +133,7 @@ let
     rules = [
       {
         record = recName "transfer_window_bytes";
-        expr = "sum(last_over_time(${recName "transfer_window_bytes"}[3h]))";
+        expr = "sum(last_over_time(${rawName "transfer_window_bytes"}[3h]))";
       }
       {
         record = recName "transfer_bytes:rate6h";
@@ -150,7 +156,7 @@ let
       {
         # the 7-day burn, continued to the window's end, passes the budget (uploads count)
         alert = "S4TransferProjectedOver";
-        expr = hosted "(${fresh (recName "transfer_window_bytes")} + ${fresh (recName "transfer_bytes:rate7d")} * on() (max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time())) > ${toString transferBudget}";
+        expr = hosted "(${fresh (recName "transfer_window_bytes")} + ${fresh (recName "transfer_bytes:rate7d")} * on() (max(last_over_time(${rawName "transfer_window_end_timestamp_seconds"}[3h])) - time())) > ${toString transferBudget}";
         for = "1h";
         labels.severity = "warning";
         annotations.summary = "${cfg.providerLabel}: at the last 7 days' rate the transfer passes ${toString cfg.transferBudgetTiB} TiB before the window ends (${windowNote}; uploads and downloads count)";
@@ -158,7 +164,7 @@ let
       {
         # fast burn: at the last 6 hours' rate the rest of the window's budget is gone within 7 days
         alert = "S4TransferBurnFast";
-        expr = hosted "(${fresh (recName "transfer_bytes:rate6h")} * on() clamp_max(max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time(), 7 * 86400)) > on() (${toString transferBudget} - (${fresh (recName "transfer_window_bytes")} or vector(0)))";
+        expr = hosted "(${fresh (recName "transfer_bytes:rate6h")} * on() clamp_max(max(last_over_time(${rawName "transfer_window_end_timestamp_seconds"}[3h])) - time(), 7 * 86400)) > on() (${toString transferBudget} - (${fresh (recName "transfer_window_bytes")} or vector(0)))";
         for = "30m";
         labels.severity = "critical";
         annotations.summary = "${cfg.providerLabel}: at the last 6 hours' rate the rest of this month's ${toString cfg.transferBudgetTiB} TiB transfer is used within 7 days, before the window ends (${windowNote})";
@@ -189,7 +195,7 @@ let
       {
         # hours whose raw data was gone before the ledger counted them: the window's total is too low by an unknown amount
         alert = "S4LedgerGap";
-        expr = hosted "max(last_over_time(corbet_s4_ledger_missing_hours[3h])) > 0";
+        expr = hosted "max(last_over_time(${rawName "ledger_missing_hours"}[3h])) > 0";
         labels.severity = "warning";
         annotations.summary = "${cfg.providerLabel}: the transfer ledger has hours it could not count; the window's total is too low";
       }
@@ -278,6 +284,11 @@ in
     recordPrefix = lib.mkOption {
       type = lib.types.str;
       description = "Namespace prefix for the module's recording-rule names and the alerts that read them (recordings are named <recordPrefix>:s4_<name>).";
+    };
+    ledgerMetricPrefix = lib.mkOption {
+      type = lib.types.str;
+      default = "corbet";
+      description = "Namespace prefix for the ledger's raw textfile metrics (read as <ledgerMetricPrefix>_s4_<name>); the caller's ledger script must publish its readings under this prefix. Distinct from recordPrefix: a recording reads the raw metric here, never its own recording name.";
     };
     hostName = lib.mkOption {
       type = lib.types.str;

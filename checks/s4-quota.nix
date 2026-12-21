@@ -76,6 +76,7 @@ let
       }
     ];
     recordPrefix = "testns";
+    ledgerMetricPrefix = "ledgerraw";
     hostName = "objstore";
     providerLabel = "OBJSTORE";
     sources = [
@@ -319,7 +320,7 @@ in
     (groupOf enabledCfg "s4-quota").interval == "5m"
     &&
       (recordByName enabledCfg "s4-quota" "testns:s4_transfer_window_bytes").expr
-      == "sum(last_over_time(testns:s4_transfer_window_bytes[3h]))"
+      == "sum(last_over_time(ledgerraw_s4_transfer_window_bytes[3h]))"
     &&
       (recordByName enabledCfg "s4-quota" "testns:s4_transfer_bytes:rate6h").expr
       == ''(((sum(rate(alpha_download_total{job="alpha"}[6h]))) or vector(0)) + ((sum(rate(beta_upload_total{job="beta"}[6h])) * 300) or vector(0)))''
@@ -346,7 +347,7 @@ in
     ]
     &&
       (ruleByAlert enabledCfg "s4-quota" "S4TransferProjectedOver").expr
-      == ''label_replace((last_over_time(testns:s4_transfer_window_bytes[15m]) + last_over_time(testns:s4_transfer_bytes:rate7d[15m]) * on() (max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time())) > 16492674416640, "host_name", "objstore", "", "")''
+      == ''label_replace((last_over_time(testns:s4_transfer_window_bytes[15m]) + last_over_time(testns:s4_transfer_bytes:rate7d[15m]) * on() (max(last_over_time(ledgerraw_s4_transfer_window_end_timestamp_seconds[3h])) - time())) > 16492674416640, "host_name", "objstore", "", "")''
     && (ruleByAlert enabledCfg "s4-quota" "S4TransferProjectedOver").for == "1h"
     && (ruleByAlert enabledCfg "s4-quota" "S4TransferProjectedOver").labels.severity == "warning"
     &&
@@ -354,7 +355,7 @@ in
       == "OBJSTORE: at the last 7 days' rate the transfer passes 15 TiB before the window ends (monthly window from the contract day of 2026-01-05 (PROVISIONAL: the contract's start date is not confirmed); uploads and downloads count)"
     &&
       (ruleByAlert enabledCfg "s4-quota" "S4TransferBurnFast").expr
-      == ''label_replace((last_over_time(testns:s4_transfer_bytes:rate6h[15m]) * on() clamp_max(max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time(), 7 * 86400)) > on() (16492674416640 - (last_over_time(testns:s4_transfer_window_bytes[15m]) or vector(0))), "host_name", "objstore", "", "")''
+      == ''label_replace((last_over_time(testns:s4_transfer_bytes:rate6h[15m]) * on() clamp_max(max(last_over_time(ledgerraw_s4_transfer_window_end_timestamp_seconds[3h])) - time(), 7 * 86400)) > on() (16492674416640 - (last_over_time(testns:s4_transfer_window_bytes[15m]) or vector(0))), "host_name", "objstore", "", "")''
     && (ruleByAlert enabledCfg "s4-quota" "S4TransferBurnFast").for == "30m"
     && (ruleByAlert enabledCfg "s4-quota" "S4TransferBurnFast").labels.severity == "critical"
     &&
@@ -386,7 +387,7 @@ in
       == "OBJSTORE: the planned stored total (all volumes included) uses more than 80 % of the 3 TiB stored"
     &&
       (ruleByAlert enabledCfg "s4-quota" "S4LedgerGap").expr
-      == ''label_replace(max(last_over_time(corbet_s4_ledger_missing_hours[3h])) > 0, "host_name", "objstore", "", "")''
+      == ''label_replace(max(last_over_time(ledgerraw_s4_ledger_missing_hours[3h])) > 0, "host_name", "objstore", "", "")''
     && !(ruleByAlert enabledCfg "s4-quota" "S4LedgerGap" ? for)
     && (ruleByAlert enabledCfg "s4-quota" "S4LedgerGap").labels.severity == "warning"
     &&
