@@ -42,6 +42,7 @@
   nixpkgs,
   system,
   nixwatchModule,
+  otelcolAgentModule,
   nixidy,
   clusterModule,
   appsModule,
@@ -56,6 +57,15 @@ let
   backupProofsRulesResults = import ./backup-proofs-rules.nix { inherit lib; };
   certExpiryNotifyResults = import ./cert-expiry-notify.nix { inherit lib; };
   fovealCollectionResults = import ./foveal-collection.nix { inherit lib; };
+  otelcolAgentModuleResults = import ./otelcol-agent-module.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      otelcolAgentModule
+      ;
+  };
   assertionResults = import ./assertions.nix {
     inherit
       pkgs
@@ -82,6 +92,7 @@ let
     ++ backupProofsRulesResults
     ++ certExpiryNotifyResults
     ++ fovealCollectionResults
+    ++ otelcolAgentModuleResults
     ++ assertionResults
     ++ livenessAssertionResults;
 

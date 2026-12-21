@@ -61,6 +61,10 @@
       nixosModules.nixwatch = ./modules/default.nix;
       nixosModules.default = self.nixosModules.nixwatch;
 
+      # Opt-in plain-host OpenTelemetry Collector module (usable on NixOS and system-manager).
+      nixosModules.otelcolAgent = ./modules/otelcol-agent.nix;
+      systemManagerModules.otelcolAgent = ./modules/otelcol-agent.nix;
+
       # The OBSERVABILITY half, plus the one piece of the alarm path that lives in a cluster.
       # Composed into a nixidy environment ALONGSIDE the app grammar, which declares the options
       # this module defines into -- see modules/cluster.nix's own header. The two halves share no
@@ -121,6 +125,7 @@
             ;
           withCluster = system == clusterCheckSystem;
           nixwatchModule = self.nixosModules.nixwatch;
+          otelcolAgentModule = self.nixosModules.otelcolAgent;
           clusterModule = self.nixidyModules.nixwatch;
           appsModule = nixk3s.nixidyModules.apps;
           addressingModule = nixk3s.nixidyModules.addressing;
