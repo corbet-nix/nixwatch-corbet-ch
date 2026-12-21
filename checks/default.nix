@@ -44,6 +44,7 @@
   nixwatchModule,
   otelcolAgentModule,
   storeModule,
+  heartbeatShimModule,
   nixidy,
   clusterModule,
   appsModule,
@@ -95,6 +96,15 @@ let
       ;
   };
   storeResults = storeSet.results;
+  heartbeatShimResults = import ./heartbeat-shim.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      heartbeatShimModule
+      ;
+  };
 
   results =
     durationResults
@@ -106,7 +116,8 @@ let
     ++ otelcolAgentModuleResults
     ++ assertionResults
     ++ livenessAssertionResults
-    ++ storeResults;
+    ++ storeResults
+    ++ heartbeatShimResults;
 
   failed = builtins.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;

@@ -69,6 +69,9 @@
       # Alertmanager to ntfy, and node_exporter).
       nixosModules.store = ./modules/store.nix;
 
+      # Opt-in loopback HTTP heartbeat shim writing Prometheus textfile metrics.
+      nixosModules.heartbeatShim = ./modules/heartbeat-shim.nix;
+
       # The OBSERVABILITY half, plus the one piece of the alarm path that lives in a cluster.
       # Composed into a nixidy environment ALONGSIDE the app grammar, which declares the options
       # this module defines into -- see modules/cluster.nix's own header. The two halves share no
@@ -131,6 +134,7 @@
           nixwatchModule = self.nixosModules.nixwatch;
           otelcolAgentModule = self.nixosModules.otelcolAgent;
           storeModule = self.nixosModules.store;
+          heartbeatShimModule = self.nixosModules.heartbeatShim;
           clusterModule = self.nixidyModules.nixwatch;
           appsModule = nixk3s.nixidyModules.apps;
           addressingModule = nixk3s.nixidyModules.addressing;
