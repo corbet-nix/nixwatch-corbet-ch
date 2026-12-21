@@ -55,6 +55,7 @@ let
   watchOutsideResults = import ./watch-outside.nix { inherit lib; };
   backupProofsRulesResults = import ./backup-proofs-rules.nix { inherit lib; };
   certExpiryNotifyResults = import ./cert-expiry-notify.nix { inherit lib; };
+  fovealCollectionResults = import ./foveal-collection.nix { inherit lib; };
   assertionResults = import ./assertions.nix {
     inherit
       pkgs
@@ -80,6 +81,7 @@ let
     ++ watchOutsideResults
     ++ backupProofsRulesResults
     ++ certExpiryNotifyResults
+    ++ fovealCollectionResults
     ++ assertionResults
     ++ livenessAssertionResults;
 

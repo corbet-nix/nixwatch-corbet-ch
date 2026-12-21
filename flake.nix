@@ -106,6 +106,9 @@
       # Pure credential-expiry notification rule renderer (`toEpoch` and `rulesFor`).
       lib.certExpiryNotify = import ./lib/cert-expiry-notify.nix { inherit lib; };
 
+      # Pure OpenTelemetry Collector config builder for foveal telemetry collection.
+      lib.fovealCollection = import ./lib/foveal-collection.nix { inherit lib; };
+
       checks = forAllSystems (
         system:
         import ./checks {
