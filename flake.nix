@@ -69,6 +69,11 @@
       # Alertmanager to ntfy, and node_exporter).
       nixosModules.store = ./modules/store.nix;
 
+      # Opt-in generic observability box runtime (sealed datagram intake,
+      # board generation, tiles server, optional VictoriaLogs, egress quota,
+      # read-only query account), composed alongside the store module.
+      nixosModules.box = ./modules/box.nix;
+
       # Opt-in loopback HTTP heartbeat shim writing Prometheus textfile metrics.
       nixosModules.heartbeatShim = ./modules/heartbeat-shim.nix;
 
@@ -144,6 +149,7 @@
           nixwatchModule = self.nixosModules.nixwatch;
           otelcolAgentModule = self.nixosModules.otelcolAgent;
           storeModule = self.nixosModules.store;
+          boxModule = self.nixosModules.box;
           heartbeatShimModule = self.nixosModules.heartbeatShim;
           textfilesModule = self.nixosModules.textfiles;
           cgroupCpuModule = self.nixosModules.cgroupCpuMetrics;

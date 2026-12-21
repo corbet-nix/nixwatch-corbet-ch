@@ -44,6 +44,7 @@
   nixwatchModule,
   otelcolAgentModule,
   storeModule,
+  boxModule,
   heartbeatShimModule,
   textfilesModule,
   cgroupCpuModule,
@@ -101,6 +102,16 @@ let
       ;
   };
   storeResults = storeSet.results;
+  boxResults = import ./box.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      storeModule
+      boxModule
+      ;
+  };
   heartbeatShimResults = import ./heartbeat-shim.nix {
     inherit
       pkgs
@@ -143,6 +154,7 @@ let
     ++ assertionResults
     ++ livenessAssertionResults
     ++ storeResults
+    ++ boxResults
     ++ heartbeatShimResults
     ++ textfilesResults
     ++ d9MetricsResults;
