@@ -45,6 +45,7 @@
   otelcolAgentModule,
   storeModule,
   heartbeatShimModule,
+  textfilesModule,
   nixidy,
   clusterModule,
   appsModule,
@@ -105,6 +106,15 @@ let
       heartbeatShimModule
       ;
   };
+  textfilesResults = import ./textfiles.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      textfilesModule
+      ;
+  };
 
   results =
     durationResults
@@ -117,7 +127,8 @@ let
     ++ assertionResults
     ++ livenessAssertionResults
     ++ storeResults
-    ++ heartbeatShimResults;
+    ++ heartbeatShimResults
+    ++ textfilesResults;
 
   failed = builtins.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;

@@ -72,6 +72,10 @@
       # Opt-in loopback HTTP heartbeat shim writing Prometheus textfile metrics.
       nixosModules.heartbeatShim = ./modules/heartbeat-shim.nix;
 
+      # Opt-in host metric textfile writer module (usable on NixOS and system-manager).
+      nixosModules.textfiles = ./modules/textfiles.nix;
+      systemManagerModules.textfiles = ./modules/textfiles.nix;
+
       # The OBSERVABILITY half, plus the one piece of the alarm path that lives in a cluster.
       # Composed into a nixidy environment ALONGSIDE the app grammar, which declares the options
       # this module defines into -- see modules/cluster.nix's own header. The two halves share no
@@ -135,6 +139,7 @@
           otelcolAgentModule = self.nixosModules.otelcolAgent;
           storeModule = self.nixosModules.store;
           heartbeatShimModule = self.nixosModules.heartbeatShim;
+          textfilesModule = self.nixosModules.textfiles;
           clusterModule = self.nixidyModules.nixwatch;
           appsModule = nixk3s.nixidyModules.apps;
           addressingModule = nixk3s.nixidyModules.addressing;
