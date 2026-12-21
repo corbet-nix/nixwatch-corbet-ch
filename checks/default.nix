@@ -46,6 +46,10 @@
   storeModule,
   heartbeatShimModule,
   textfilesModule,
+  cgroupCpuModule,
+  conductorModule,
+  trainModule,
+  publishedStateModule,
   nixidy,
   clusterModule,
   appsModule,
@@ -115,6 +119,18 @@ let
       textfilesModule
       ;
   };
+  d9MetricsResults = import ./d9-metrics.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      cgroupCpuModule
+      conductorModule
+      trainModule
+      publishedStateModule
+      ;
+  };
 
   results =
     durationResults
@@ -128,7 +144,8 @@ let
     ++ livenessAssertionResults
     ++ storeResults
     ++ heartbeatShimResults
-    ++ textfilesResults;
+    ++ textfilesResults
+    ++ d9MetricsResults;
 
   failed = builtins.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;

@@ -76,6 +76,12 @@
       nixosModules.textfiles = ./modules/textfiles.nix;
       systemManagerModules.textfiles = ./modules/textfiles.nix;
 
+      # Opt-in D9 metric writer modules (caller supplies each writer script).
+      nixosModules.cgroupCpuMetrics = ./modules/cgroup-cpu-metrics.nix;
+      nixosModules.conductorMetrics = ./modules/fra-conductor-metrics.nix;
+      nixosModules.trainMetrics = ./modules/train-metrics.nix;
+      nixosModules.publishedState = ./modules/published-state-metrics.nix;
+
       # The OBSERVABILITY half, plus the one piece of the alarm path that lives in a cluster.
       # Composed into a nixidy environment ALONGSIDE the app grammar, which declares the options
       # this module defines into -- see modules/cluster.nix's own header. The two halves share no
@@ -140,6 +146,10 @@
           storeModule = self.nixosModules.store;
           heartbeatShimModule = self.nixosModules.heartbeatShim;
           textfilesModule = self.nixosModules.textfiles;
+          cgroupCpuModule = self.nixosModules.cgroupCpuMetrics;
+          conductorModule = self.nixosModules.conductorMetrics;
+          trainModule = self.nixosModules.trainMetrics;
+          publishedStateModule = self.nixosModules.publishedState;
           clusterModule = self.nixidyModules.nixwatch;
           appsModule = nixk3s.nixidyModules.apps;
           addressingModule = nixk3s.nixidyModules.addressing;
