@@ -94,6 +94,16 @@
       nixosModules.trainMetrics = ./modules/train-metrics.nix;
       nixosModules.publishedState = ./modules/published-state-metrics.nix;
 
+      # Opt-in battery discharge session logger (caller supplies the script;
+      # usable on NixOS and system-manager).
+      nixosModules.batteryLog = ./modules/battery-log.nix;
+      systemManagerModules.batteryLog = ./modules/battery-log.nix;
+
+      # Opt-in per-minute NFS client latency logger (caller supplies the
+      # script; usable on NixOS and system-manager).
+      nixosModules.nfsLatency = ./modules/nfs-latency.nix;
+      systemManagerModules.nfsLatency = ./modules/nfs-latency.nix;
+
       # The OBSERVABILITY half, plus the one piece of the alarm path that lives in a cluster.
       # Composed into a nixidy environment ALONGSIDE the app grammar, which declares the options
       # this module defines into -- see modules/cluster.nix's own header. The two halves share no
@@ -165,6 +175,8 @@
           trainModule = self.nixosModules.trainMetrics;
           publishedStateModule = self.nixosModules.publishedState;
           cotkModule = self.nixosModules.cotk;
+          batteryLogModule = self.nixosModules.batteryLog;
+          nfsLatencyModule = self.nixosModules.nfsLatency;
           clusterModule = self.nixidyModules.nixwatch;
           appsModule = nixk3s.nixidyModules.apps;
           addressingModule = nixk3s.nixidyModules.addressing;

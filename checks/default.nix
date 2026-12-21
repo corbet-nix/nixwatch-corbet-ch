@@ -53,6 +53,8 @@
   trainModule,
   publishedStateModule,
   cotkModule,
+  batteryLogModule,
+  nfsLatencyModule,
   nixidy,
   clusterModule,
   appsModule,
@@ -163,6 +165,16 @@ let
       publishedStateModule
       ;
   };
+  batteryAndNfsResults = import ./battery-and-nfs.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      batteryLogModule
+      nfsLatencyModule
+      ;
+  };
 
   results =
     durationResults
@@ -180,7 +192,8 @@ let
     ++ heartbeatShimResults
     ++ textfilesResults
     ++ cotkResults
-    ++ d9MetricsResults;
+    ++ d9MetricsResults
+    ++ batteryAndNfsResults;
 
   failed = builtins.filter (r: !r.ok) results;
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
