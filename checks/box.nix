@@ -315,6 +315,7 @@ in
     && lib.elem "cmqt-unseal.service" u.after
     && lib.elem "sec-provider.service" u.after
     && lib.elem "mesh-net.service" u.wants
+    && lib.elem "sec-provider.service" u.wants
     &&
       u.unitConfig.ConditionPathExists == [
         "/run/secrets/cmqt-relay.key"

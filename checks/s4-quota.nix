@@ -75,6 +75,7 @@ let
         note = "test booking";
       }
     ];
+    recordPrefix = "testns";
     hostName = "objstore";
     providerLabel = "OBJSTORE";
     sources = [
@@ -92,7 +93,9 @@ let
     ];
     storedExprs = {
       primary = ''alpha_stored_bytes{job="alpha"}'';
+      primaryFrom = "alpha-src";
       secondary = ''beta_listing_bytes{job="beta"}'';
+      secondaryFrom = "beta-src";
       planned = ''alpha_planned_bytes{job="alpha"}'';
     };
     shares = {
@@ -117,6 +120,7 @@ let
   };
 
   minimalFixture = s4Fixture // {
+    recordPrefix = "objns";
     storedExprs = {
       primary = ''alpha_stored_bytes{job="alpha"}'';
       secondary = null;
@@ -314,19 +318,19 @@ in
   (check "s4Quota/enabled-quota-recordings" (
     (groupOf enabledCfg "s4-quota").interval == "5m"
     &&
-      (recordByName enabledCfg "s4-quota" "corbet:s4_transfer_window_bytes").expr
-      == "sum(last_over_time(corbet_s4_transfer_window_bytes[3h]))"
+      (recordByName enabledCfg "s4-quota" "testns:s4_transfer_window_bytes").expr
+      == "sum(last_over_time(testns:s4_transfer_window_bytes[3h]))"
     &&
-      (recordByName enabledCfg "s4-quota" "corbet:s4_transfer_bytes:rate6h").expr
+      (recordByName enabledCfg "s4-quota" "testns:s4_transfer_bytes:rate6h").expr
       == ''(((sum(rate(alpha_download_total{job="alpha"}[6h]))) or vector(0)) + ((sum(rate(beta_upload_total{job="beta"}[6h])) * 300) or vector(0)))''
     &&
-      (recordByName enabledCfg "s4-quota" "corbet:s4_transfer_bytes:rate7d").expr
+      (recordByName enabledCfg "s4-quota" "testns:s4_transfer_bytes:rate7d").expr
       == ''(((sum(rate(alpha_download_total{job="alpha"}[7d]))) or vector(0)) + ((sum(rate(beta_upload_total{job="beta"}[7d])) * 300) or vector(0)))''
     &&
-      (recordByName enabledCfg "s4-quota" "corbet:s4_stored_bytes").expr
-      == ''max(label_replace(alpha_stored_bytes{job="alpha"}, "from", "juicefs", "", "") or label_replace(beta_listing_bytes{job="beta"}, "from", "listing", "", ""))''
+      (recordByName enabledCfg "s4-quota" "testns:s4_stored_bytes").expr
+      == ''max(label_replace(alpha_stored_bytes{job="alpha"}, "from", "alpha-src", "", "") or label_replace(beta_listing_bytes{job="beta"}, "from", "beta-src", "", ""))''
     &&
-      (recordByName enabledCfg "s4-quota" "corbet:s4_stored_planned_bytes").expr
+      (recordByName enabledCfg "s4-quota" "testns:s4_stored_planned_bytes").expr
       == ''alpha_planned_bytes{job="alpha"}''
   ) "s4-quota recordings must carry the exact window, rate, stored and planned expressions")
 
@@ -342,7 +346,7 @@ in
     ]
     &&
       (ruleByAlert enabledCfg "s4-quota" "S4TransferProjectedOver").expr
-      == ''label_replace((last_over_time(corbet:s4_transfer_window_bytes[15m]) + last_over_time(corbet:s4_transfer_bytes:rate7d[15m]) * on() (max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time())) > 16492674416640, "host_name", "objstore", "", "")''
+      == ''label_replace((last_over_time(testns:s4_transfer_window_bytes[15m]) + last_over_time(testns:s4_transfer_bytes:rate7d[15m]) * on() (max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time())) > 16492674416640, "host_name", "objstore", "", "")''
     && (ruleByAlert enabledCfg "s4-quota" "S4TransferProjectedOver").for == "1h"
     && (ruleByAlert enabledCfg "s4-quota" "S4TransferProjectedOver").labels.severity == "warning"
     &&
@@ -350,7 +354,7 @@ in
       == "OBJSTORE: at the last 7 days' rate the transfer passes 15 TiB before the window ends (monthly window from the contract day of 2026-01-05 (PROVISIONAL: the contract's start date is not confirmed); uploads and downloads count)"
     &&
       (ruleByAlert enabledCfg "s4-quota" "S4TransferBurnFast").expr
-      == ''label_replace((last_over_time(corbet:s4_transfer_bytes:rate6h[15m]) * on() clamp_max(max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time(), 7 * 86400)) > on() (16492674416640 - (last_over_time(corbet:s4_transfer_window_bytes[15m]) or vector(0))), "host_name", "objstore", "", "")''
+      == ''label_replace((last_over_time(testns:s4_transfer_bytes:rate6h[15m]) * on() clamp_max(max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time(), 7 * 86400)) > on() (16492674416640 - (last_over_time(testns:s4_transfer_window_bytes[15m]) or vector(0))), "host_name", "objstore", "", "")''
     && (ruleByAlert enabledCfg "s4-quota" "S4TransferBurnFast").for == "30m"
     && (ruleByAlert enabledCfg "s4-quota" "S4TransferBurnFast").labels.severity == "critical"
     &&
@@ -358,7 +362,7 @@ in
       == "OBJSTORE: at the last 6 hours' rate the rest of this month's 15 TiB transfer is used within 7 days, before the window ends (monthly window from the contract day of 2026-01-05 (PROVISIONAL: the contract's start date is not confirmed))"
     &&
       (ruleByAlert enabledCfg "s4-quota" "S4StorageHigh").expr
-      == ''label_replace(last_over_time(corbet:s4_stored_bytes[15m]) > 2638827906662, "host_name", "objstore", "", "")''
+      == ''label_replace(last_over_time(testns:s4_stored_bytes[15m]) > 2638827906662, "host_name", "objstore", "", "")''
     && (ruleByAlert enabledCfg "s4-quota" "S4StorageHigh").for == "1h"
     && (ruleByAlert enabledCfg "s4-quota" "S4StorageHigh").labels.severity == "warning"
     &&
@@ -366,7 +370,7 @@ in
       == "OBJSTORE: more than 80 % of the 3 TiB stored"
     &&
       (ruleByAlert enabledCfg "s4-quota" "S4StorageFull").expr
-      == ''label_replace(last_over_time(corbet:s4_stored_bytes[15m]) > 2968681394995, "host_name", "objstore", "", "")''
+      == ''label_replace(last_over_time(testns:s4_stored_bytes[15m]) > 2968681394995, "host_name", "objstore", "", "")''
     && (ruleByAlert enabledCfg "s4-quota" "S4StorageFull").for == "30m"
     && (ruleByAlert enabledCfg "s4-quota" "S4StorageFull").labels.severity == "critical"
     &&
@@ -374,7 +378,7 @@ in
       == "OBJSTORE: more than 90 % of the 3 TiB stored"
     &&
       (ruleByAlert enabledCfg "s4-quota" "S4StoragePlannedHigh").expr
-      == ''label_replace(last_over_time(corbet:s4_stored_planned_bytes[15m]) > 2638827906662, "host_name", "objstore", "", "")''
+      == ''label_replace(last_over_time(testns:s4_stored_planned_bytes[15m]) > 2638827906662, "host_name", "objstore", "", "")''
     && (ruleByAlert enabledCfg "s4-quota" "S4StoragePlannedHigh").for == "1h"
     && (ruleByAlert enabledCfg "s4-quota" "S4StoragePlannedHigh").labels.severity == "warning"
     &&
@@ -395,10 +399,10 @@ in
     (groupOf enabledCfg "s4-health").interval == "5m"
     &&
       map (r: r.record or r.alert) (rulesOf enabledCfg "s4-health") == [
-        "corbet:s4_share_bytes"
-        "corbet:s4_share_bytes"
-        "corbet:s4_share_used_bytes"
-        "corbet:s4_share_used_bytes"
+        "testns:s4_share_bytes"
+        "testns:s4_share_bytes"
+        "testns:s4_share_used_bytes"
+        "testns:s4_share_used_bytes"
         "S4ShareOver"
         "ObjstoreRequestErrors"
       ]
@@ -416,7 +420,7 @@ in
       == ''label_replace(beta_share_used_bytes{job="beta"}, "share", "beta", "", "")''
     &&
       (ruleByAlert enabledCfg "s4-health" "S4ShareOver").expr
-      == ''label_replace(last_over_time(corbet:s4_share_used_bytes[15m]) > on (share) last_over_time(corbet:s4_share_bytes[15m]), "host_name", "objstore", "", "")''
+      == ''label_replace(last_over_time(testns:s4_share_used_bytes[15m]) > on (share) last_over_time(testns:s4_share_bytes[15m]), "host_name", "objstore", "", "")''
     && (ruleByAlert enabledCfg "s4-health" "S4ShareOver").for == "1h"
     && (ruleByAlert enabledCfg "s4-health" "S4ShareOver").labels.severity == "warning"
     &&
@@ -430,9 +434,10 @@ in
   # --- 3. Minimal --------------------------------------------------------------------------
   (check "s4Quota/minimal-stored-and-alerts"
     (
-      (recordByName minimalCfg "s4-quota" "corbet:s4_stored_bytes").expr
+      (recordByName minimalCfg "s4-quota" "objns:s4_stored_bytes").expr
       == ''alpha_stored_bytes{job="alpha"}''
-      && recordByName minimalCfg "s4-quota" "corbet:s4_stored_planned_bytes" == null
+      && recordByName minimalCfg "s4-quota" "objns:s4_stored_planned_bytes" == null
+      && recordByName minimalCfg "s4-quota" "testns:s4_stored_bytes" == null
       &&
         alertNames minimalCfg "s4-quota" == [
           "S4TransferProjectedOver"

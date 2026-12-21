@@ -681,7 +681,7 @@ in
       ]
       ++ cfg.meshIntake.afterUnits
       ++ cfg.secretProviderUnits;
-      wants = cfg.meshIntake.afterUnits ++ [ "cmqt-unseal.service" ];
+      wants = cfg.meshIntake.afterUnits ++ [ "cmqt-unseal.service" ] ++ cfg.secretProviderUnits;
       restartTriggers = [
         cfg.packages.cmqt
         meshIntakeToml

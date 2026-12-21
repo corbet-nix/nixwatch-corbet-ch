@@ -53,7 +53,7 @@ let
   # secondary expression is given, the primary expression alone otherwise.
   storedExpr =
     if cfg.storedExprs.secondary != null then
-      ''max(label_replace(${cfg.storedExprs.primary}, "from", "juicefs", "", "") or label_replace(${cfg.storedExprs.secondary}, "from", "listing", "", ""))''
+      ''max(label_replace(${cfg.storedExprs.primary}, "from", "${cfg.storedExprs.primaryFrom}", "", "") or label_replace(${cfg.storedExprs.secondary}, "from", "${cfg.storedExprs.secondaryFrom}", "", ""))''
     else
       cfg.storedExprs.primary;
 
@@ -100,17 +100,22 @@ let
         (builtins.readFile cfg.ledgerScript);
   };
 
+  # The recording names are internal to this module (alerts read them
+  # through `fresh`); the prefix keeps them in the caller's namespace, so a
+  # deployment can keep the historical names without hardcoding them here.
+  recName = name: "${cfg.recordPrefix}:s4_${name}";
+
   shareBytesRules = lib.mapAttrsToList (share: s: {
-    record = "corbet:s4_share_bytes";
+    record = recName "share_bytes";
     expr = ''label_replace(vector(${toString (s.limitGiB * gibibyte)}), "share", "${share}", "", "")'';
   }) cfg.shares;
   shareUsedRules = lib.mapAttrsToList (share: s: {
-    record = "corbet:s4_share_used_bytes";
+    record = recName "share_used_bytes";
     expr = ''label_replace(${s.usedExpr}, "share", "${share}", "", "")'';
   }) cfg.shares;
   shareAlertRules = lib.optional (cfg.shares != { }) {
     alert = "S4ShareOver";
-    expr = hosted "${fresh "corbet:s4_share_used_bytes"} > on (share) ${fresh "corbet:s4_share_bytes"}";
+    expr = hosted "${fresh (recName "share_used_bytes")} > on (share) ${fresh (recName "share_bytes")}";
     for = "1h";
     labels.severity = "warning";
     annotations.summary = "${cfg.providerLabel} share {{ $labels.share }}: {{ $value | humanize1024 }}B used, above its share (no quota is enforced)";
@@ -121,31 +126,31 @@ let
     interval = "5m";
     rules = [
       {
-        record = "corbet:s4_transfer_window_bytes";
-        expr = "sum(last_over_time(corbet_s4_transfer_window_bytes[3h]))";
+        record = recName "transfer_window_bytes";
+        expr = "sum(last_over_time(${recName "transfer_window_bytes"}[3h]))";
       }
       {
-        record = "corbet:s4_transfer_bytes:rate6h";
+        record = recName "transfer_bytes:rate6h";
         expr = rateOver "6h";
       }
       {
-        record = "corbet:s4_transfer_bytes:rate7d";
+        record = recName "transfer_bytes:rate7d";
         expr = rateOver "7d";
       }
       {
-        record = "corbet:s4_stored_bytes";
+        record = recName "stored_bytes";
         expr = storedExpr;
       }
     ]
     ++ lib.optional (cfg.storedExprs.planned != null) {
-      record = "corbet:s4_stored_planned_bytes";
+      record = recName "stored_planned_bytes";
       expr = cfg.storedExprs.planned;
     }
     ++ [
       {
         # the 7-day burn, continued to the window's end, passes the budget (uploads count)
         alert = "S4TransferProjectedOver";
-        expr = hosted "(${fresh "corbet:s4_transfer_window_bytes"} + ${fresh "corbet:s4_transfer_bytes:rate7d"} * on() (max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time())) > ${toString transferBudget}";
+        expr = hosted "(${fresh (recName "transfer_window_bytes")} + ${fresh (recName "transfer_bytes:rate7d")} * on() (max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time())) > ${toString transferBudget}";
         for = "1h";
         labels.severity = "warning";
         annotations.summary = "${cfg.providerLabel}: at the last 7 days' rate the transfer passes ${toString cfg.transferBudgetTiB} TiB before the window ends (${windowNote}; uploads and downloads count)";
@@ -153,21 +158,21 @@ let
       {
         # fast burn: at the last 6 hours' rate the rest of the window's budget is gone within 7 days
         alert = "S4TransferBurnFast";
-        expr = hosted "(${fresh "corbet:s4_transfer_bytes:rate6h"} * on() clamp_max(max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time(), 7 * 86400)) > on() (${toString transferBudget} - (${fresh "corbet:s4_transfer_window_bytes"} or vector(0)))";
+        expr = hosted "(${fresh (recName "transfer_bytes:rate6h")} * on() clamp_max(max(last_over_time(corbet_s4_transfer_window_end_timestamp_seconds[3h])) - time(), 7 * 86400)) > on() (${toString transferBudget} - (${fresh (recName "transfer_window_bytes")} or vector(0)))";
         for = "30m";
         labels.severity = "critical";
         annotations.summary = "${cfg.providerLabel}: at the last 6 hours' rate the rest of this month's ${toString cfg.transferBudgetTiB} TiB transfer is used within 7 days, before the window ends (${windowNote})";
       }
       {
         alert = "S4StorageHigh";
-        expr = hosted "${fresh "corbet:s4_stored_bytes"} > ${toString (storageBudget * 8 / 10)}";
+        expr = hosted "${fresh (recName "stored_bytes")} > ${toString (storageBudget * 8 / 10)}";
         for = "1h";
         labels.severity = "warning";
         annotations.summary = "${cfg.providerLabel}: more than 80 % of the ${toString cfg.storageBudgetTiB} TiB stored";
       }
       {
         alert = "S4StorageFull";
-        expr = hosted "${fresh "corbet:s4_stored_bytes"} > ${toString (storageBudget * 9 / 10)}";
+        expr = hosted "${fresh (recName "stored_bytes")} > ${toString (storageBudget * 9 / 10)}";
         for = "30m";
         labels.severity = "critical";
         annotations.summary = "${cfg.providerLabel}: more than 90 % of the ${toString cfg.storageBudgetTiB} TiB stored";
@@ -175,7 +180,7 @@ let
     ]
     ++ lib.optional (cfg.storedExprs.planned != null) {
       alert = "S4StoragePlannedHigh";
-      expr = hosted "${fresh "corbet:s4_stored_planned_bytes"} > ${toString (storageBudget * 8 / 10)}";
+      expr = hosted "${fresh (recName "stored_planned_bytes")} > ${toString (storageBudget * 8 / 10)}";
       for = "1h";
       labels.severity = "warning";
       annotations.summary = "${cfg.providerLabel}: the planned stored total (all volumes included) uses more than 80 % of the ${toString cfg.storageBudgetTiB} TiB stored";
@@ -270,6 +275,10 @@ in
       default = [ ];
       description = "Transfers no collector saw, booked by hand from the run's own total; added to the window's sums.";
     };
+    recordPrefix = lib.mkOption {
+      type = lib.types.str;
+      description = "Namespace prefix for the module's recording-rule names and the alerts that read them (recordings are named <recordPrefix>:s4_<name>).";
+    };
     hostName = lib.mkOption {
       type = lib.types.str;
       default = "storage";
@@ -316,7 +325,17 @@ in
           secondary = lib.mkOption {
             type = lib.types.nullOr lib.types.str;
             default = null;
-            description = "Second stored-bytes reading; when set, the stored reading is the larger of the primary and secondary expressions, labelled from=juicefs and from=listing.";
+            description = "Second stored-bytes reading; when set, the stored reading is the larger of the primary and secondary expressions, labelled with the configured primary/secondary from values.";
+          };
+          primaryFrom = lib.mkOption {
+            type = lib.types.str;
+            default = "primary";
+            description = "Value of the from label on the primary stored reading when a secondary expression is set.";
+          };
+          secondaryFrom = lib.mkOption {
+            type = lib.types.str;
+            default = "secondary";
+            description = "Value of the from label on the secondary stored reading when a secondary expression is set.";
           };
           planned = lib.mkOption {
             type = lib.types.nullOr lib.types.str;
