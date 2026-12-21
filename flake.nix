@@ -85,6 +85,9 @@
       nixosModules.textfiles = ./modules/textfiles.nix;
       systemManagerModules.textfiles = ./modules/textfiles.nix;
 
+      # Opt-in cotk key trust-state metrics (caller supplies the release package and inventory file).
+      nixosModules.cotk = ./modules/cotk.nix;
+
       # Opt-in D9 metric writer modules (caller supplies each writer script).
       nixosModules.cgroupCpuMetrics = ./modules/cgroup-cpu-metrics.nix;
       nixosModules.conductorMetrics = ./modules/fra-conductor-metrics.nix;
@@ -161,6 +164,7 @@
           conductorModule = self.nixosModules.conductorMetrics;
           trainModule = self.nixosModules.trainMetrics;
           publishedStateModule = self.nixosModules.publishedState;
+          cotkModule = self.nixosModules.cotk;
           clusterModule = self.nixidyModules.nixwatch;
           appsModule = nixk3s.nixidyModules.apps;
           addressingModule = nixk3s.nixidyModules.addressing;

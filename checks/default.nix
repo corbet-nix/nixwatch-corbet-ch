@@ -52,6 +52,7 @@
   conductorModule,
   trainModule,
   publishedStateModule,
+  cotkModule,
   nixidy,
   clusterModule,
   appsModule,
@@ -141,6 +142,15 @@ let
       textfilesModule
       ;
   };
+  cotkResults = import ./cotk.nix {
+    inherit
+      pkgs
+      lib
+      nixpkgs
+      system
+      cotkModule
+      ;
+  };
   d9MetricsResults = import ./d9-metrics.nix {
     inherit
       pkgs
@@ -169,6 +179,7 @@ let
     ++ s4QuotaResults
     ++ heartbeatShimResults
     ++ textfilesResults
+    ++ cotkResults
     ++ d9MetricsResults;
 
   failed = builtins.filter (r: !r.ok) results;
