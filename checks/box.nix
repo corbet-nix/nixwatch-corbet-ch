@@ -40,20 +40,20 @@ let
   stubCmqtServer = stubPkg "cmqt-server";
 
   stubRegistry = pkgs.writeText "registry.json" "{}\n";
-  stubEgress = pkgs.writeText "egress-quota.sh" ''
+  stubEgress = builtins.toFile "egress-quota.sh" ''
     export state=@stateDir@ text=@textfileDir@ limit=@limitBytes@
     cat <<'NFT'
     @nftRules@
     NFT
   '';
-  stubBoxMetrics = pkgs.writeText "stub-box-metrics.sh" "#!/bin/sh\n";
-  stubRead = pkgs.writeText "o11y-read.sh" ''
+  stubBoxMetrics = builtins.toFile "stub-box-metrics.sh" "#!/bin/sh\n";
+  stubRead = builtins.toFile "o11y-read.sh" ''
     core=@coreutils@ curl=@curl@ vm=@vmUrl@ usage=@logsUsage@ helpers=@logsHelpers@ modes=@logsModes@
   '';
-  stubLogsHelpers = pkgs.writeText "o11y-read.logs.sh" ''
+  stubLogsHelpers = builtins.toFile "o11y-read.logs.sh" ''
     helpers core=@coreutils@ curl=@curl@ gzip=@gzip@ vm=@vmUrl@ vl=@vlUrl@
   '';
-  stubLogsModes = pkgs.writeText "o11y-read.logmodes.sh" ''
+  stubLogsModes = builtins.toFile "o11y-read.logmodes.sh" ''
     modes vl=@vlUrl@
   '';
 
