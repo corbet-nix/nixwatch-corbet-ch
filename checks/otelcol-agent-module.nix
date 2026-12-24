@@ -93,7 +93,7 @@ let
 
   buildFails =
     extraConfig:
-    !(builtins.tryEval (builtins.seq (evalAgent extraConfig).system.build.toplevel true)).success;
+    !(builtins.tryEval (builtins.seq (evalAgent extraConfig).system.build.toplevel.drvPath true)).success;
 
   # Standalone system-manager-like evaluation (no NixOS `systemd.package` option) with a spy
   # `writeShellScript` so the exact shell wrapper text for `o11y-node-exporter` can be verified
@@ -405,6 +405,6 @@ in
       };
     in
     defaultPkgCfg.nixwatch.otelcolAgent.package.version == "0.1.0"
-    && (builtins.tryEval (builtins.seq defaultPkgCfg.system.build.toplevel true)).success
+    && (builtins.tryEval (builtins.seq defaultPkgCfg.system.build.toplevel.drvPath true)).success
   ) "default pkgs/otelcol-agent package must evaluate cleanly on x86_64-linux")
 ]

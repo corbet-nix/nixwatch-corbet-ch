@@ -37,7 +37,7 @@ let
 
   buildFails =
     extraConfig:
-    !(builtins.tryEval (builtins.seq (evalNixwatch extraConfig).system.build.toplevel true)).success;
+    !(builtins.tryEval (builtins.seq (evalNixwatch extraConfig).system.build.toplevel.drvPath true)).success;
 
   check = name: ok: detail: { inherit name ok detail; };
 

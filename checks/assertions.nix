@@ -67,7 +67,7 @@ let
 
   buildFails =
     extraConfig:
-    !(builtins.tryEval (builtins.seq (evalNixwatch extraConfig).system.build.toplevel true)).success;
+    !(builtins.tryEval (builtins.seq (evalNixwatch extraConfig).system.build.toplevel.drvPath true)).success;
 
   # `evalNixwatchWithNixpush`: nixwatch PLUS the fake nixpush stub -- used only by the
   # fixtures below that specifically exercise the `channel` assertion's "nixpush IS present"
@@ -86,7 +86,7 @@ let
 
   buildFailsWithNixpush =
     extraConfig:
-    !(builtins.tryEval (builtins.seq (evalNixwatchWithNixpush extraConfig).system.build.toplevel true))
+    !(builtins.tryEval (builtins.seq (evalNixwatchWithNixpush extraConfig).system.build.toplevel.drvPath true))
     .success;
 
   check = name: ok: detail: { inherit name ok detail; };
