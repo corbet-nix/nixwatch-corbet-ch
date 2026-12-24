@@ -55,6 +55,42 @@
       # YAML, whose content does not vary by architecture at all. That is exactly NOT true of the
       # host half, which composes a real NixOS system, so those checks stay on both.
       clusterCheckSystem = "x86_64-linux";
+
+      # Tests that start a machine: on demand only, so neither `nix flake check` nor a CI job builds them.
+      machineTests = [
+        "timer-reboot-proof"
+      ];
+
+      allChecks = forAllSystems (
+        system:
+        import ./checks {
+          pkgs = pkgsFor system;
+          inherit
+            lib
+            nixpkgs
+            system
+            nixidy
+            ;
+          withCluster = system == clusterCheckSystem;
+          nixwatchModule = self.nixosModules.nixwatch;
+          otelcolAgentModule = self.nixosModules.otelcolAgent;
+          storeModule = self.nixosModules.store;
+          boxModule = self.nixosModules.box;
+          s4QuotaModule = self.nixosModules.s4Quota;
+          heartbeatShimModule = self.nixosModules.heartbeatShim;
+          textfilesModule = self.nixosModules.textfiles;
+          cgroupCpuModule = self.nixosModules.cgroupCpuMetrics;
+          conductorModule = self.nixosModules.conductorMetrics;
+          trainModule = self.nixosModules.trainMetrics;
+          publishedStateModule = self.nixosModules.publishedState;
+          cotkModule = self.nixosModules.cotk;
+          batteryLogModule = self.nixosModules.batteryLog;
+          nfsLatencyModule = self.nixosModules.nfsLatency;
+          clusterModule = self.nixidyModules.nixwatch;
+          appsModule = nixk3s.nixidyModules.apps;
+          addressingModule = nixk3s.nixidyModules.addressing;
+        }
+      );
     in
     {
       # The ALARM half: each host's own timers, outside everything they watch.
@@ -152,36 +188,12 @@
       # Pure OpenTelemetry Collector config builder for foveal telemetry collection.
       lib.fovealCollection = import ./lib/foveal-collection.nix { inherit lib; };
 
-      checks = forAllSystems (
-        system:
-        import ./checks {
-          pkgs = pkgsFor system;
-          inherit
-            lib
-            nixpkgs
-            system
-            nixidy
-            ;
-          withCluster = system == clusterCheckSystem;
-          nixwatchModule = self.nixosModules.nixwatch;
-          otelcolAgentModule = self.nixosModules.otelcolAgent;
-          storeModule = self.nixosModules.store;
-          boxModule = self.nixosModules.box;
-          s4QuotaModule = self.nixosModules.s4Quota;
-          heartbeatShimModule = self.nixosModules.heartbeatShim;
-          textfilesModule = self.nixosModules.textfiles;
-          cgroupCpuModule = self.nixosModules.cgroupCpuMetrics;
-          conductorModule = self.nixosModules.conductorMetrics;
-          trainModule = self.nixosModules.trainMetrics;
-          publishedStateModule = self.nixosModules.publishedState;
-          cotkModule = self.nixosModules.cotk;
-          batteryLogModule = self.nixosModules.batteryLog;
-          nfsLatencyModule = self.nixosModules.nfsLatency;
-          clusterModule = self.nixidyModules.nixwatch;
-          appsModule = nixk3s.nixidyModules.apps;
-          addressingModule = nixk3s.nixidyModules.addressing;
-        }
-      );
+      checks = nixpkgs.lib.mapAttrs (_: c: removeAttrs c machineTests) allChecks;
+
+      # The tests that start a machine, whole. By hand: nix build .#lib.checkSets.on-demand.x86_64-linux.<name>
+      lib.checkSets.on-demand = nixpkgs.lib.mapAttrs (
+        _: c: nixpkgs.lib.getAttrs (builtins.filter (n: c ? ${n}) machineTests) c
+      ) allChecks;
 
       formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
     };

@@ -463,6 +463,10 @@ fails the build. The cluster half names no sibling module input. The cksk binary
 `checks = forAllSystems` exports these attributes. `nix flake check` evaluates and builds them
 for the current system; `nix flake check --all-systems` additionally evaluates the other system.
 
+`timer-reboot-proof` starts a virtual machine and is not in `checks`: it is in
+`lib.checkSets.on-demand.<system>`, which neither `nix flake check` nor a CI job builds. By hand:
+`nix build .#lib.checkSets.on-demand.x86_64-linux.timer-reboot-proof`.
+
 | Check | Systems | What it verifies |
 |---|---|---|
 | `eval-tests` | `x86_64-linux`, `aarch64-linux` | Runs `checks/duration.nix`, `checks/assertions.nix`, and `checks/liveness-assertions.nix`; throws with the failed case names instead of producing an output. |

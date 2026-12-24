@@ -22,7 +22,8 @@
 #   as `liveness-behavior-proof`) is the same idea for `lib/liveness.nix`'s generated
 #   `nixwatch-is-it-live` script.
 #
-#   A TWO-BOOT VM proof (`checks/timer-reboot.nix`) delays timers.target beyond a check's
+#   A TWO-BOOT VM proof (`checks/timer-reboot.nix`, on demand only: `lib.checkSets.on-demand`,
+#   not in `checks`) delays timers.target beyond a check's
 #   interval on both boots, preserving /var between them. It proves the timer still runs in
 #   the second boot rather than becoming `active (elapsed)` against cross-boot state.
 #
