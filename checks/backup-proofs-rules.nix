@@ -101,6 +101,10 @@ in
       ]
   ) "expected one group named \"backup-proofs\" with the three alert rules in order")
 
+  (check "backup-proofs-rules/the-message-names-the-backup-and-says-it-is-missing" (builtins.all (
+    r: builtins.match "The backup alpha-data is missing: [^.]*\\." r.annotations.description != null
+  ) singleDefaultRules) "expected every message to be one plain sentence that names the backup and says that it is missing")
+
   (check "backup-proofs-rules/single-host-default-identity" (builtins.all
     (
       r:

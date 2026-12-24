@@ -39,21 +39,21 @@ let
       expr = "${last "corbet_backup_proof_last_failure_timestamp_seconds" b} > (${last "corbet_backup_proof_last_success_timestamp_seconds" b} or vector(0))";
       for = "5m";
       labels = labels b;
-      annotations.description = "The arrival proof of ${b.backup} (${b.unit}) failed after its last pass: the destination does not hold the last run (journalctl -u backup-proof-${b.backup}).";
+      annotations.description = "The backup ${b.backup} is missing: a check for its arrival failed.";
     }
     {
       alert = "BackupProofLate";
       expr = "time() - ${last "corbet_backup_proof_last_success_timestamp_seconds" b} > ${last "corbet_backup_proof_deadline_seconds" b}";
       for = "5m";
       labels = labels b;
-      annotations.description = "The last proven run of ${b.backup} (${b.unit}) is older than its limit (the schedule's period plus the measured run).";
+      annotations.description = "The backup ${b.backup} is missing: there is no proof of a new one in the time it was due.";
     }
     {
       alert = "BackupProofMissing";
       expr = "absent_over_time(${sel "corbet_backup_proof_last_success_timestamp_seconds" b}[${win b}])";
       for = "${toString (b.periodSeconds + b.runSeconds)}s";
       labels = labels b;
-      annotations.description = "No proven run of ${b.backup} (${b.unit}) has reached the box within one limit of the registration.";
+      annotations.description = "The backup ${b.backup} is missing: there is no recent proof that one has arrived.";
     }
   ];
 in
