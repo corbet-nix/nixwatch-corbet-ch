@@ -464,8 +464,8 @@ fails the build. The cluster half names no sibling module input. The cksk binary
 for the current system; `nix flake check --all-systems` additionally evaluates the other system.
 
 `timer-reboot-proof` starts a virtual machine and is not in `checks`: it is in
-`lib.checkSets.on-demand.<system>`, which neither `nix flake check` nor a CI job builds. By hand:
-`nix build .#lib.checkSets.on-demand.x86_64-linux.timer-reboot-proof`.
+`legacyPackages.<system>`, named in `lib.checkSets.on-demand`, which neither `nix flake check` nor a CI job builds. By hand:
+`nix build -L .#timer-reboot-proof`.
 
 | Check | Systems | What it verifies |
 |---|---|---|
